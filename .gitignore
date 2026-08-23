@@ -1,0 +1,102 @@
+# ===========================
+# Logs
+# ===========================
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# ===========================
+# Dependencies
+# ===========================
+node_modules/
+
+# ===========================
+# Build Output
+# ===========================
+dist/
+dist-ssr/
+build/
+out/
+
+# ===========================
+# Vite / Bundler Cache
+# ===========================
+.vite/
+vite.config.ts.timestamp*
+*.local
+
+# ===========================
+# Coverage & Test Output
+# ===========================
+coverage/
+.nyc_output/
+
+# ===========================
+# Environment Variables & Secrets
+# ===========================
+.env
+.env.local
+.env.development
+.env.development.local
+.env.test
+.env.test.local
+.env.production
+.env.production.local
+.env.staging
+
+# ===========================
+# SSL / Keys / Certificates
+# ===========================
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cert
+*.cer
+*.der
+
+# ===========================
+# Editor Directories & Files
+# ===========================
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+*.swp
+
+# ===========================
+# OS Files
+# ===========================
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+desktop.ini
+
+# ===========================
+# Package Manager Lock Files
+# (keep only package-lock.json)
+# ===========================
+yarn.lock
+pnpm-lock.yaml
+bun.lockb
+
+# ===========================
+# Misc
+# ===========================
+.cache/
+.parcel-cache/
+*.tsbuildinfo
