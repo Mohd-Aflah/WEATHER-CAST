@@ -28,7 +28,7 @@ export default function NotFound() {
             <motion.button
               whileHover={{ scale: 1.03 }}
               whileTap={{ scale: 0.97 }}
-              className="flex items-center gap-2 px-6 py-3 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-bold tracking-wide transition-all shadow-[0_0_20px_rgba(var(--primary),0.3)]"
+              className="flex items-center gap-2 px-6 py-3 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-bold tracking-wide transition-all shadow-[0_0_20px_hsl(var(--primary) / 0.3)]"
             >
               <Home size={16} />
               Back to Home

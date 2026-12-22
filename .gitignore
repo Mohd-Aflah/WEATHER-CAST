@@ -39,14 +39,8 @@ coverage/
 # Environment Variables & Secrets
 # ===========================
 .env
-.env.local
-.env.development
-.env.development.local
-.env.test
-.env.test.local
-.env.production
-.env.production.local
-.env.staging
+.env.*
+!.env.example
 
 # ===========================
 # SSL / Keys / Certificates
@@ -100,3 +94,8 @@ bun.lockb
 .cache/
 .parcel-cache/
 *.tsbuildinfo
+
+# ===========================
+# Local tool settings
+# ===========================
+.claude/

@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Weather-Cast</title>
     <meta name="description" content="Weather-Cast — A modern, futuristic weather platform with real-time data, 3D globe visualization, analytics, and astronomy insights." />
     <meta name="author" content="Mohd-Aflah" />
@@ -26,20 +26,22 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 
-    <!-- Preload heavy 3D textures -->
-    <link rel="preload" href="https://raw.githubusercontent.com/mrdoob/three.js/master/examples/textures/planets/earth_atmos_2048.jpg" as="image" />
-    <link rel="preload" href="https://raw.githubusercontent.com/mrdoob/three.js/master/examples/textures/planets/earth_normal_2048.jpg" as="image" />
-    <link rel="preload" href="https://raw.githubusercontent.com/mrdoob/three.js/master/examples/textures/planets/earth_clouds_1024.png" as="image" />
+    <!-- Warm up connections used by the globe textures and the weather API.
+         (Textures are fetched with CORS by three.js, so a plain image preload would download them twice.) -->
+    <link rel="preconnect" href="https://raw.githubusercontent.com" crossorigin>
+    <link rel="preconnect" href="https://api.openweathermap.org" crossorigin>
+    <link rel="manifest" href="/manifest.json" />
+    <meta name="theme-color" content="#09090b" />
   </head>
   <body>
     <script>
       // Prevent flash of wrong theme — apply class before React loads
-      try {
-        var t = localStorage.getItem('wc-theme');
-        document.documentElement.classList.add(t === 'light' ? 'light' : 'dark');
-      } catch(e) {
-        document.documentElement.classList.add('dark');
-      }
+      (function () {
+        var t = 'dark';
+        try { if (localStorage.getItem('wc-theme') === 'light') t = 'light'; } catch (e) {}
+        document.documentElement.classList.add(t);
+        document.documentElement.style.colorScheme = t;
+      })();
     </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>

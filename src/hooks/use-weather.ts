@@ -1,74 +1,107 @@
 import { useCallback } from 'react';
 import { useWeatherStore } from '@/lib/store';
 import {
+  fetchAirQuality,
   fetchCurrentWeather,
   fetchCurrentWeatherByCoords,
-  fetchForecast,
   fetchForecastByCoords,
-  fetchAirQuality,
   reverseGeocode,
 } from '@/lib/weather-api';
 
-export function useWeather() {
-  const { setCurrentCity, setWeatherData, setLoading, setError, addRecent } = useWeatherStore();
+// Only the most recent request may write to the store, so a slow earlier
+// request (e.g. auto-geolocation) can't overwrite a newer search result.
+let latestRequest = 0;
 
-  const fetchWeather = useCallback(async (city: string) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [current, forecast] = await Promise.all([
-        fetchCurrentWeather(city),
-        fetchForecast(city),
-      ]);
-      const aqi = await fetchAirQuality(current.coord.lat, current.coord.lon);
-      setCurrentCity(city, current.coord);
-      setWeatherData(current as never, forecast as never, aqi as never);
-      addRecent(city);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'City not found');
-    } finally {
-      setLoading(false);
+function getPosition(): Promise<GeolocationPosition> {
+  return new Promise((resolve, reject) => {
+    if (!('geolocation' in navigator)) {
+      reject(new Error('Geolocation is not supported by this browser'));
+      return;
     }
-  }, [setCurrentCity, setWeatherData, setLoading, setError, addRecent]);
-
-  const fetchByCoords = useCallback(async (lat: number, lon: number) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [current, forecast] = await Promise.all([
-        fetchCurrentWeatherByCoords(lat, lon),
-        fetchForecastByCoords(lat, lon),
-      ]);
-      const [aqi, geo] = await Promise.all([
-        fetchAirQuality(lat, lon),
-        reverseGeocode(lat, lon),
-      ]);
-      const city = geo[0]?.name ?? current.name;
-      setCurrentCity(city, { lat, lon });
-      setWeatherData(current as never, forecast as never, aqi as never);
-      addRecent(city);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Location error');
-    } finally {
-      setLoading(false);
-    }
-  }, [setCurrentCity, setWeatherData, setLoading, setError, addRecent]);
-
-  const fetchByLocation = useCallback(async () => {
-    setError(null);
-    return new Promise<void>((resolve) => {
-      navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          await fetchByCoords(pos.coords.latitude, pos.coords.longitude);
-          resolve();
-        },
-        () => {
-          setError('Location access denied');
-          resolve();
-        }
-      );
+    navigator.geolocation.getCurrentPosition(resolve, reject, {
+      timeout: 10_000,
+      maximumAge: 10 * 60_000,
     });
-  }, [fetchByCoords, setError]);
+  });
+}
 
-  return { fetchWeather, fetchByLocation, fetchByCoords };
+export function useWeather() {
+  const setWeather = useWeatherStore((s) => s.setWeather);
+  const setLoading = useWeatherStore((s) => s.setLoading);
+  const setError = useWeatherStore((s) => s.setError);
+  const addRecent = useWeatherStore((s) => s.addRecent);
+
+  /**
+   * Loads everything for a location. When `name` is omitted it is resolved via reverse geocoding.
+   * Resolves to true on success.
+   */
+  const fetchByCoords = useCallback(
+    async (lat: number, lon: number, name?: string, opts: { silent?: boolean } = {}): Promise<boolean> => {
+      const id = ++latestRequest;
+      setLoading(true);
+      if (!opts.silent) setError(null);
+      try {
+        const [current, forecast, airQuality, geo] = await Promise.all([
+          fetchCurrentWeatherByCoords(lat, lon),
+          fetchForecastByCoords(lat, lon),
+          fetchAirQuality(lat, lon).catch(() => null), // AQI is optional; don't fail the whole load
+          name ? Promise.resolve(null) : reverseGeocode(lat, lon).catch(() => null),
+        ]);
+        if (id !== latestRequest) return false;
+        const city = name ?? geo?.[0]?.name ?? current.name;
+        setWeather({ city, coords: { lat, lon }, current, forecast, airQuality });
+        addRecent(`${city},${current.sys.country}`);
+        return true;
+      } catch (err) {
+        if (id === latestRequest && !opts.silent) {
+          setError(err instanceof Error ? err.message : 'Failed to load weather');
+        }
+        return false;
+      } finally {
+        if (id === latestRequest) setLoading(false);
+      }
+    },
+    [setWeather, setLoading, setError, addRecent],
+  );
+
+  /** Search by city name ("London" or "London,GB"). Resolves to true on success. */
+  const fetchWeather = useCallback(
+    async (query: string): Promise<boolean> => {
+      const id = ++latestRequest;
+      setLoading(true);
+      setError(null);
+      try {
+        const current = await fetchCurrentWeather(query);
+        if (id !== latestRequest) return false;
+        return await fetchByCoords(current.coord.lat, current.coord.lon, current.name);
+      } catch (err) {
+        if (id === latestRequest) {
+          setError(err instanceof Error ? err.message : 'City not found');
+          setLoading(false);
+        }
+        return false;
+      }
+    },
+    [fetchByCoords, setLoading, setError],
+  );
+
+  /** Uses the browser's location. With `silent`, failures (e.g. permission denied) aren't shown. */
+  const fetchByLocation = useCallback(
+    async (opts: { silent?: boolean } = {}): Promise<boolean> => {
+      if (!opts.silent) setError(null);
+      try {
+        const pos = await getPosition();
+        return await fetchByCoords(pos.coords.latitude, pos.coords.longitude, undefined, opts);
+      } catch (err) {
+        if (!opts.silent) {
+          const denied = (err as GeolocationPositionError)?.code === 1;
+          setError(denied ? 'Location access denied' : 'Could not determine your location');
+        }
+        return false;
+      }
+    },
+    [fetchByCoords, setError],
+  );
+
+  return { fetchWeather, fetchByCoords, fetchByLocation };
 }

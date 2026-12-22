@@ -7,10 +7,10 @@
     <a href="https://weathercast.aflah.xyz">
       <img src="https://img.shields.io/badge/Live%20Demo-weathercast.aflah.xyz-8B5CF6?style=flat&logo=google-chrome&logoColor=white" alt="Live Demo" />
     </a>
-    <a href="https://github.com/Mohd-Aflah/Weather-Cast/actions/workflows/ci.yml">
-      <img src="https://github.com/Mohd-Aflah/Weather-Cast/actions/workflows/ci.yml/badge.svg" alt="CI Status" />
+    <a href="https://github.com/Mohd-Aflah/WEATHER-CAST/actions/workflows/ci.yml">
+      <img src="https://github.com/Mohd-Aflah/WEATHER-CAST/actions/workflows/ci.yml/badge.svg" alt="CI Status" />
     </a>
-    <img src="https://img.shields.io/badge/version-1.0.0-8B5CF6?style=flat" alt="Version 1.0.0" />
+    <img src="https://img.shields.io/badge/version-1.1.0-8B5CF6?style=flat" alt="Version 1.1.0" />
     <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat" alt="MIT License" />
     <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat&logo=react" alt="React 19" />
     <img src="https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat&logo=typescript" alt="TypeScript" />
@@ -29,16 +29,19 @@
 
 | Feature | Description |
 |---------|-------------|
-| 🌍 **Interactive 3D Globe** | Click any country on a WebGL-rendered Earth to get instant weather data |
-| ☁️ **Real-time Weather** | Live conditions, 7-day forecast, and hourly breakdowns via OpenWeatherMap |
-| 📊 **Analytics** | Temperature trends, precipitation charts, and multi-metric comparisons |
-| 🗺️ **Weather Maps** | Live tile overlays (precipitation, temperature, wind, clouds) on an interactive map |
-| ✈️ **Travel Planner** | Compare weather across multiple destinations at a glance |
-| 🔭 **Astronomy** | Sunrise/sunset, golden hour, moon phase, and UV index |
-| 💡 **Insights** | Air Quality Index (AQI), visibility, pressure, and comfort level breakdowns |
-| 🌙 **Dark / Light Mode** | System-aware with one-click toggle and persistent preference |
-| 📱 **Fully Responsive** | Optimized for mobile, tablet, and desktop |
-| ⚡ **Performance** | Code-split lazy pages, manual Rollup chunks, Vite production build |
+| 🌍 **Interactive 3D Globe** | Click any country on a WebGL Earth (with a live cloud layer) for instant conditions |
+| 🔎 **Smart Search** | Debounced city autocomplete with keyboard navigation, `/` shortcut, favorites & recent chips |
+| ☁️ **Real-time Weather** | Current conditions, 48-hour and 5-day forecasts — all shown in the city's **local time** |
+| ⚠️ **Next-24h Alerts** | Plain-language heads-ups for rain, storms, snow, strong wind, heat and cold |
+| ⭐ **Favorites & Auto-refresh** | Star cities, last location restored on reload, data refreshed every 10 minutes |
+| 🌡️ **°C / °F Toggle** | One click switches temperature, wind (m/s ↔ mph) and visibility units everywhere |
+| 📊 **Analytics** | Theme-aware charts: temperature, feels-like, rain chance, humidity, pressure, dew point, wind |
+| 🗺️ **Weather Maps** | Rain, wind, temperature, cloud and pressure overlays with opacity control and legends |
+| ✈️ **Travel Planner** | Compare cities side by side; your list is saved and opens straight into the dashboard |
+| 🔭 **Astronomy** | Twilight & golden hours, moon phase, moonrise/moonset, planets visible tonight, UV estimate — computed locally |
+| 💡 **Insights** | Activity scores, what to wear, daily summary, AQI and pollutant breakdown |
+| 🌙 **Dark / Light Mode** | Persistent preference with no flash on load |
+| ⚡ **Performance** | Route-level code splitting — the 3D globe, charts and maps load only on the pages that use them |
 
 ---
 
@@ -49,12 +52,11 @@
 | **Framework** | [React 19](https://react.dev) + [TypeScript 5](https://www.typescriptlang.org) |
 | **Build Tool** | [Vite 6](https://vitejs.dev) |
 | **Routing** | [Wouter 3](https://github.com/molefrog/wouter) |
-| **Styling** | [Tailwind CSS v4](https://tailwindcss.com) + [Radix UI](https://www.radix-ui.com) |
+| **Styling** | [Tailwind CSS v4](https://tailwindcss.com) |
 | **Animations** | [Framer Motion](https://www.framer.com/motion/) |
-| **3D Rendering** | [Three.js](https://threejs.org) + [React Three Fiber](https://docs.pmnd.rs/react-three-fiber) + [react-globe.gl](https://github.com/vasturiano/react-globe.gl) |
+| **3D Globe** | [Three.js](https://threejs.org) + [react-globe.gl](https://github.com/vasturiano/react-globe.gl) |
 | **Maps** | [Leaflet](https://leafletjs.com) + [React Leaflet](https://react-leaflet.js.org) |
 | **State Management** | [Zustand 5](https://zustand.docs.pmnd.rs) (with localStorage persistence) |
-| **Data Fetching** | [TanStack Query 5](https://tanstack.com/query) |
 | **Charts** | [Recharts](https://recharts.org) |
 | **Weather API** | [OpenWeatherMap API](https://openweathermap.org/api) |
 | **CI/CD** | [GitHub Actions](https://github.com/features/actions) |
@@ -65,53 +67,34 @@
 
 ```
 Weather-Cast/
-├── .github/
-│   └── workflows/
-│       └── ci.yml              # GitHub Actions: type-check + build
-├── public/
-│   ├── favicon.svg             # App icon
-│   ├── manifest.json           # PWA manifest
-│   └── robots.txt
+├── .github/workflows/ci.yml    # GitHub Actions: type-check + build
+├── public/                     # favicon, PWA manifest, robots.txt
 ├── src/
 │   ├── components/
-│   │   ├── ui/                 # shadcn/ui primitive components (55 files)
-│   │   ├── EarthErrorBoundary.tsx  # Error boundary for 3D canvas
-│   │   ├── EarthFallback.tsx       # CSS-only Earth fallback (no WebGL)
-│   │   ├── EarthScene.tsx          # Three.js / R3F Earth with clouds
-│   │   ├── GlassCard.tsx           # Reusable glass-morphism card
-│   │   ├── InteractiveGlobe.tsx    # react-globe.gl interactive globe
-│   │   ├── Layout.tsx              # Top navigation bar + shell
-│   │   ├── LoadingScreen.tsx       # Full-screen loading animation
-│   │   └── WeatherIcon.tsx         # Animated Lucide weather icons
+│   │   ├── EarthErrorBoundary.tsx  # Falls back to a CSS Earth if WebGL fails
+│   │   ├── EarthFallback.tsx       # CSS-only Earth
+│   │   ├── GlassCard.tsx           # Glass-morphism card
+│   │   ├── InteractiveGlobe.tsx    # react-globe.gl globe with clouds & country picking
+│   │   ├── Layout.tsx              # Top navigation, unit/theme toggles, startup location
+│   │   ├── LoadingScreen.tsx       # Route loading animation
+│   │   ├── PageState.tsx           # Shared page title / empty state / section helpers
+│   │   └── WeatherIcon.tsx         # Animated weather icons
 │   ├── hooks/
-│   │   ├── use-mobile.tsx          # Responsive breakpoint hook
-│   │   ├── use-toast.ts            # Toast notification hook
-│   │   └── use-weather.ts          # Weather data fetch orchestrator
+│   │   ├── use-units.ts            # °C/°F + wind unit formatters
+│   │   └── use-weather.ts          # Race-safe weather loading (search, coords, geolocation)
 │   ├── lib/
-│   │   ├── store.ts                # Zustand global state store
-│   │   ├── theme-provider.tsx      # Dark/light theme context
-│   │   ├── utils.ts                # `cn()` Tailwind class merger
-│   │   └── weather-api.ts          # OpenWeatherMap API client + helpers
-│   ├── pages/
-│   │   ├── Home.tsx                # Landing — 3D globe + city search
-│   │   ├── Dashboard.tsx           # Current conditions + 7-day forecast
-│   │   ├── Analytics.tsx           # Charts and trend analysis
-│   │   ├── Maps.tsx                # Live weather tile maps
-│   │   ├── Travel.tsx              # Multi-city travel weather planner
-│   │   ├── Insights.tsx            # AQI, pressure, humidity deep-dives
-│   │   ├── Astronomy.tsx           # Sunrise, moon phase, UV index
-│   │   └── not-found.tsx           # 404 page
-│   ├── App.tsx                     # Root — providers + lazy routing
-│   ├── main.tsx                    # React DOM entry point
-│   ├── index.css                   # Global styles + CSS variables
-│   └── vite-env.d.ts
-├── .env.example                # Environment variable template
-├── .gitignore
-├── components.json             # shadcn/ui CLI config
-├── index.html                  # HTML entry point
-├── LICENSE                     # MIT License
+│   │   ├── astro.ts                # Sun, moon & planet calculations (no dependencies)
+│   │   ├── store.ts                # Zustand store (persisted favorites, recents, units…)
+│   │   ├── theme-provider.tsx      # Dark/light theme + chart colours
+│   │   ├── utils.ts                # `cn()` class merger
+│   │   └── weather-api.ts          # OpenWeatherMap client + helpers
+│   ├── pages/                      # Home, Dashboard, Analytics, Maps, Travel, Insights, Astronomy, 404
+│   ├── App.tsx                     # Providers + lazy routes
+│   ├── main.tsx                    # Entry point
+│   └── index.css                   # Tailwind theme + global styles
+├── .env.example
+├── index.html
 ├── package.json
-├── README.md
 ├── tsconfig.json
 └── vite.config.ts
 ```
@@ -130,8 +113,8 @@ Weather-Cast/
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/Mohd-Aflah/Weather-Cast.git
-cd Weather-Cast
+git clone https://github.com/Mohd-Aflah/WEATHER-CAST.git
+cd WEATHER-CAST
 
 # 2. Install dependencies
 npm install
@@ -164,7 +147,7 @@ Open [http://localhost:5173](http://localhost:5173) in your browser.
 |----------|----------|-------------|
 | `VITE_OPENWEATHER_API_KEY` | ✅ Yes | Your OpenWeatherMap API key. Get a free key at [openweathermap.org/api](https://openweathermap.org/api). |
 
-> **Security:** Never commit your `.env` file. It is listed in `.gitignore`. Only `.env.example` (with placeholder values) is committed.
+> **Security:** Never commit your `.env` file. It is listed in `.gitignore`. Note that any `VITE_` variable is embedded in the client bundle, so restrict the key in your OpenWeatherMap account if the site is public.
 
 ---
 

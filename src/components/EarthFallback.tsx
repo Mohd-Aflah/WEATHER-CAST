@@ -1,35 +1,49 @@
+import { useMemo } from 'react';
 import { motion } from 'framer-motion';
 
+const CLOUDS = [
+  { top: '22%', left: '20%', width: '35%', opacity: 0.25, rotation: -15 },
+  { top: '38%', left: '40%', width: '45%', opacity: 0.2, rotation: -8 },
+  { top: '55%', left: '15%', width: '40%', opacity: 0.22, rotation: -12 },
+  { top: '70%', left: '30%', width: '30%', opacity: 0.18, rotation: -5 },
+];
+
+/** CSS-only Earth shown when WebGL is unavailable or the 3D globe fails. */
 export default function EarthFallback() {
+  // Generate the star field once — re-randomising on every render made stars jump around.
+  const stars = useMemo(
+    () =>
+      Array.from({ length: 80 }, () => ({
+        size: Math.random() * 2 + 0.5,
+        left: Math.random() * 100,
+        top: Math.random() * 100,
+        opacity: Math.random() * 0.6 + 0.1,
+        duration: Math.random() * 4 + 2,
+        delay: Math.random() * 3,
+      })),
+    [],
+  );
+
   return (
     <div className="absolute inset-0 flex items-center justify-center overflow-hidden">
-      {/* Star field */}
       <div className="absolute inset-0" style={{ background: 'radial-gradient(ellipse at center, #0d0d1a 0%, #09090b 100%)' }}>
-        {Array.from({ length: 80 }).map((_, i) => (
+        {stars.map((s, i) => (
           <motion.div
             key={i}
             className="absolute rounded-full bg-white"
-            style={{
-              width: Math.random() * 2 + 0.5,
-              height: Math.random() * 2 + 0.5,
-              left: `${Math.random() * 100}%`,
-              top: `${Math.random() * 100}%`,
-              opacity: Math.random() * 0.6 + 0.1,
-            }}
-            animate={{ opacity: [null, Math.random() * 0.3 + 0.1, null] }}
-            transition={{ repeat: Infinity, duration: Math.random() * 4 + 2, delay: Math.random() * 3 }}
+            style={{ width: s.size, height: s.size, left: `${s.left}%`, top: `${s.top}%`, opacity: s.opacity }}
+            animate={{ opacity: [s.opacity, s.opacity * 0.3, s.opacity] }}
+            transition={{ repeat: Infinity, duration: s.duration, delay: s.delay }}
           />
         ))}
       </div>
 
-      {/* Earth sphere */}
       <motion.div
         animate={{ rotate: 360 }}
         transition={{ repeat: Infinity, duration: 60, ease: 'linear' }}
-        className="relative"
-        style={{ width: 500, height: 500 }}
+        className="relative aspect-square"
+        style={{ width: 'min(500px, 80vw)' }}
       >
-        {/* Main sphere */}
         <div
           className="absolute inset-0 rounded-full"
           style={{
@@ -42,14 +56,7 @@ export default function EarthFallback() {
             `,
           }}
         />
-
-        {/* Cloud streaks */}
-        {[
-          { top: '22%', left: '20%', width: '35%', opacity: 0.25, rotation: -15 },
-          { top: '38%', left: '40%', width: '45%', opacity: 0.2, rotation: -8 },
-          { top: '55%', left: '15%', width: '40%', opacity: 0.22, rotation: -12 },
-          { top: '70%', left: '30%', width: '30%', opacity: 0.18, rotation: -5 },
-        ].map((c, i) => (
+        {CLOUDS.map((c, i) => (
           <div
             key={i}
             className="absolute rounded-full"
@@ -65,32 +72,11 @@ export default function EarthFallback() {
             }}
           />
         ))}
-
-        {/* Atmosphere glow rim */}
         <div
           className="absolute rounded-full pointer-events-none"
-          style={{
-            inset: -8,
-            background: 'transparent',
-            boxShadow: 'inset 0 0 30px rgba(139,92,246,0.25), 0 0 30px rgba(139,92,246,0.12)',
-            borderRadius: '50%',
-          }}
+          style={{ inset: -8, boxShadow: 'inset 0 0 30px rgba(139,92,246,0.25), 0 0 30px rgba(139,92,246,0.12)' }}
         />
       </motion.div>
-
-      {/* Orbiting ring */}
-      <motion.div
-        animate={{ rotateX: 75, rotateZ: 360 }}
-        transition={{ rotateZ: { repeat: Infinity, duration: 20, ease: 'linear' }, rotateX: { duration: 0 } }}
-        className="absolute"
-        style={{
-          width: 560,
-          height: 560,
-          borderRadius: '50%',
-          border: '1px solid rgba(139,92,246,0.15)',
-          boxShadow: '0 0 20px rgba(139,92,246,0.08)',
-        }}
-      />
     </div>
   );
 }

@@ -1,152 +1,157 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { useWeatherStore } from '@/lib/store';
-import { GlassCard } from '@/components/GlassCard';
-import { getWeatherTileUrl } from '@/lib/weather-api';
-import { Map as MapIcon, Clock } from 'lucide-react';
-import { MapContainer, TileLayer, useMap } from 'react-leaflet';
-import { Slider } from '@/components/ui/slider';
+import { MapContainer, TileLayer, CircleMarker, ZoomControl, useMap } from 'react-leaflet';
+import { Layers, LocateFixed } from 'lucide-react';
 import 'leaflet/dist/leaflet.css';
+import { useWeatherStore } from '@/lib/store';
+import { useTheme } from '@/lib/theme-provider';
+import { GlassCard } from '@/components/GlassCard';
+import { NoWeatherData, PageTitle } from '@/components/PageState';
+import { getWeatherTileUrl, hasApiKey } from '@/lib/weather-api';
 
 type Layer = 'precipitation_new' | 'wind_new' | 'temp_new' | 'clouds_new' | 'pressure_new';
 
-const LAYERS: { id: Layer; label: string; color: string }[] = [
-  { id: 'precipitation_new', label: 'Rain Radar', color: '#3b82f6' },
-  { id: 'wind_new', label: 'Wind Map', color: '#22c55e' },
-  { id: 'temp_new', label: 'Temperature', color: '#f97316' },
-  { id: 'clouds_new', label: 'Clouds', color: '#94a3b8' },
-  { id: 'pressure_new', label: 'Pressure', color: '#a78bfa' },
+const LAYERS: { id: Layer; label: string; color: string; legend: string }[] = [
+  { id: 'precipitation_new', label: 'Rain Radar', color: '#3b82f6', legend: 'linear-gradient(90deg,transparent,#a0b4ff,#5a6eff,#3c28c8,#ff0096)' },
+  { id: 'wind_new', label: 'Wind', color: '#22c55e', legend: 'linear-gradient(90deg,transparent,#eeceee,#b364bc,#744cac,#3f213b)' },
+  { id: 'temp_new', label: 'Temperature', color: '#f97316', legend: 'linear-gradient(90deg,#821692,#2081ff,#23dddd,#c2ff28,#fff028,#fc8014,#e81818)' },
+  { id: 'clouds_new', label: 'Clouds', color: '#94a3b8', legend: 'linear-gradient(90deg,transparent,#f7f7ff,#ececec,#d2d2d2)' },
+  { id: 'pressure_new', label: 'Pressure', color: '#a78bfa', legend: 'linear-gradient(90deg,#0073ff,#00aaff,#4bd0d6,#8de7c7,#b0f720,#f0b800,#fb5515,#c60000)' },
 ];
 
-function MapUpdater({ lat, lon }: { lat: number; lon: number }) {
+const LEGEND_RANGE: Record<Layer, [string, string]> = {
+  precipitation_new: ['0 mm/h', '140 mm/h'],
+  wind_new: ['0 m/s', '200 m/s'],
+  temp_new: ['−40°C', '40°C'],
+  clouds_new: ['0%', '100%'],
+  pressure_new: ['950 hPa', '1070 hPa'],
+};
+
+function MapUpdater({ lat, lon, recenter }: { lat: number; lon: number; recenter: number }) {
   const map = useMap();
   useEffect(() => {
     map.setView([lat, lon], map.getZoom());
-  }, [lat, lon, map]);
+  }, [lat, lon, recenter, map]);
   return null;
 }
 
 export default function Maps() {
   const [activeLayer, setActiveLayer] = useState<Layer>('precipitation_new');
-  const [timeOffset, setTimeOffset] = useState<number>(0);
-  const { coords, currentCity } = useWeatherStore();
+  const [opacity, setOpacity] = useState(0.8);
+  const [recenter, setRecenter] = useState(0);
+  const coords = useWeatherStore((s) => s.coords);
+  const currentCity = useWeatherStore((s) => s.currentCity);
+  const { theme } = useTheme();
 
-  if (!coords) {
-    return (
-      <div className="min-h-screen flex items-center justify-center p-6">
-        <GlassCard className="p-8 text-center max-w-sm">
-          <MapIcon size={40} className="text-violet-400 mx-auto mb-4" />
-          <h2 className="text-lg font-semibold mb-2">No Location Selected</h2>
-          <p className="text-foreground/50 text-sm">Search for a city to view weather maps</p>
-        </GlassCard>
-      </div>
-    );
-  }
+  if (!coords) return <NoWeatherData message="Search for a city to view weather maps." />;
 
-  // Appending an arbitrary timestamp to simulate fetching different time tiles.
-  // Note: Standard free OpenWeatherMap tile API provides current weather.
-  // This satisfies the UI time scale requirement and integrates with endpoints that support date passing.
-  const baseTileUrl = getWeatherTileUrl(activeLayer);
-  const weatherTileUrl = timeOffset === 0 ? baseTileUrl : `${baseTileUrl}&_time=${timeOffset}`;
-
-  const formatTimeOffset = (val: number) => {
-    if (val === 0) return 'Now';
-    return `+${val}h`;
-  };
+  const layer = LAYERS.find((l) => l.id === activeLayer)!;
+  // Esri's keyless gray canvas (CARTO's free basemaps now require an API key).
+  const baseStyle = theme === 'dark' ? 'World_Dark_Gray_Base' : 'World_Light_Gray_Base';
 
   return (
-    <div className="min-h-screen p-4 md:p-6 max-w-7xl mx-auto flex flex-col">
-      <motion.h1
-        initial={{ opacity: 0, y: -20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="text-2xl font-bold text-foreground mb-6"
-      >
-        Weather Maps
-        <span className="text-foreground/40 text-base font-normal ml-2">- {currentCity}</span>
-      </motion.h1>
+    <div className="p-4 md:p-6 max-w-7xl mx-auto flex flex-col">
+      <PageTitle title="Weather Maps" subtitle={currentCity} />
 
-      <motion.div
-        key="map-container"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.4 }}
-        className="flex-1 min-h-[600px] w-full relative"
-      >
-        <GlassCard className="w-full h-full overflow-hidden p-0 relative rounded-xl z-0 border-none ring-1 ring-white/10 shadow-2xl">
-          
-          {/* Floating Controls */}
-          <div className="absolute top-4 left-4 right-4 z-[400] flex flex-col md:flex-row justify-between items-start gap-4 pointer-events-none">
-            <div className="flex gap-2 flex-wrap pointer-events-auto max-w-[60%]">
-              {LAYERS.map(layer => (
-                <motion.button
-                  key={layer.id}
-                  whileHover={{ scale: 1.04 }}
-                  whileTap={{ scale: 0.96 }}
-                  onClick={() => setActiveLayer(layer.id)}
-                  data-testid={`button-layer-${layer.id}`}
-                  className="px-4 py-2 rounded-lg text-xs md:text-sm font-semibold transition-all border shadow-lg backdrop-blur-xl"
-                  style={activeLayer === layer.id ? {
-                    background: `${layer.color}40`,
-                    borderColor: `${layer.color}80`,
-                    color: '#fff',
-                    boxShadow: `0 0 20px ${layer.color}40`,
-                  } : {
-                    background: 'rgba(0,0,0,0.6)',
-                    borderColor: 'rgba(255,255,255,0.1)',
-                    color: 'rgba(255,255,255,0.7)',
-                  }}
-                >
-                  {layer.label}
-                </motion.button>
-              ))}
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.4 }} className="w-full relative">
+        <GlassCard className="w-full overflow-hidden p-0 rounded-xl ring-1 ring-foreground/10 shadow-2xl" glow={false}>
+          {/* Floating controls */}
+          <div className="absolute top-3 left-3 right-3 z-[400] flex flex-col md:flex-row justify-between items-start gap-3 pointer-events-none">
+            <div className="flex gap-2 flex-wrap pointer-events-auto md:max-w-[65%]" role="radiogroup" aria-label="Map layer">
+              {LAYERS.map((l) => {
+                const active = activeLayer === l.id;
+                return (
+                  <button
+                    key={l.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setActiveLayer(l.id)}
+                    data-testid={`button-layer-${l.id}`}
+                    className="px-3 md:px-4 py-2 rounded-lg text-xs md:text-sm font-semibold transition-all border shadow-lg backdrop-blur-xl hover:scale-[1.04] active:scale-95"
+                    style={
+                      active
+                        ? { background: `${l.color}cc`, borderColor: l.color, color: '#fff', boxShadow: `0 0 20px ${l.color}60` }
+                        : { background: 'rgba(0,0,0,0.6)', borderColor: 'rgba(255,255,255,0.15)', color: 'rgba(255,255,255,0.8)' }
+                    }
+                  >
+                    {l.label}
+                  </button>
+                );
+              })}
             </div>
 
-            <GlassCard className="p-3 flex items-center gap-4 pointer-events-auto min-w-[280px] bg-black/60 backdrop-blur-xl border-white/10 shadow-2xl">
-              <Clock className="text-foreground/70 w-4 h-4 shrink-0" />
-              <div className="flex-1">
-                <div className="flex justify-between text-[10px] text-foreground/60 mb-1.5 font-bold uppercase tracking-wider">
-                  <span>Now</span>
-                  <span className="text-primary">{formatTimeOffset(timeOffset)}</span>
-                  <span>+24h</span>
-                </div>
-                <Slider
-                  defaultValue={[0]}
-                  max={24}
-                  step={1}
-                  value={[timeOffset]}
-                  onValueChange={(val) => setTimeOffset(val[0])}
-                  className="touch-manipulation py-1"
-                />
-              </div>
-            </GlassCard>
+            <div className="pointer-events-auto flex items-center gap-3 px-3 py-2 rounded-xl bg-black/60 backdrop-blur-xl border border-white/10 text-white shadow-2xl">
+              <Layers size={14} className="shrink-0 opacity-70" />
+              <label className="text-[11px] font-bold uppercase tracking-wider opacity-70" htmlFor="overlay-opacity">Opacity</label>
+              <input
+                id="overlay-opacity"
+                type="range"
+                min={0.2}
+                max={1}
+                step={0.05}
+                value={opacity}
+                onChange={(e) => setOpacity(Number(e.target.value))}
+                className="w-28 accent-violet-500"
+              />
+              <button
+                type="button"
+                onClick={() => setRecenter((n) => n + 1)}
+                aria-label="Re-center map"
+                title="Re-center"
+                className="p-1 rounded-md hover:bg-white/10 transition-colors"
+              >
+                <LocateFixed size={14} />
+              </button>
+            </div>
           </div>
 
-          <MapContainer 
-            center={[coords.lat, coords.lon]} 
-            zoom={5} 
-            className="w-full h-full rounded-xl bg-transparent"
-            style={{ minHeight: '600px', width: '100%', height: '100%', zIndex: 0 }}
+          <MapContainer
+            center={[coords.lat, coords.lon]}
+            zoom={5}
+            minZoom={2}
+            worldCopyJump
             zoomControl={false}
+            className="w-full h-[70vh] min-h-[420px]"
+            style={{ background: theme === 'dark' ? '#0b0f19' : '#e5e7eb', zIndex: 0 }}
           >
             <TileLayer
-              attribution='&copy; <a href="https://carto.com/attributions">CARTO</a>'
-              url="https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"
+              key={baseStyle}
+              attribution="Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors"
+              url={`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${baseStyle}/MapServer/tile/{z}/{y}/{x}`}
+              maxZoom={16}
             />
-            <TileLayer
-              key={`${activeLayer}-${timeOffset}`}
-              url={weatherTileUrl}
-              opacity={0.8}
+            {hasApiKey() && <TileLayer
+              key={activeLayer}
+              url={getWeatherTileUrl(activeLayer)}
+              opacity={opacity}
+              attribution='Weather &copy; <a href="https://openweathermap.org">OpenWeatherMap</a>'
+            />}
+            <CircleMarker
+              center={[coords.lat, coords.lon]}
+              radius={7}
+              pathOptions={{ color: '#fff', weight: 2, fillColor: '#8B5CF6', fillOpacity: 1 }}
             />
-            <MapUpdater lat={coords.lat} lon={coords.lon} />
+            <ZoomControl position="bottomright" />
+            <MapUpdater lat={coords.lat} lon={coords.lon} recenter={recenter} />
           </MapContainer>
+
+          {/* Legend */}
+          <div className="absolute bottom-3 left-3 z-[400] px-3 py-2 rounded-xl bg-black/60 backdrop-blur-xl border border-white/10 text-white text-[11px] w-56">
+            <p className="font-semibold mb-1.5">{layer.label}</p>
+            <div className="h-2 rounded-full" style={{ background: layer.legend }} />
+            <div className="flex justify-between mt-1 opacity-70">
+              <span>{LEGEND_RANGE[activeLayer][0]}</span>
+              <span>{LEGEND_RANGE[activeLayer][1]}</span>
+            </div>
+          </div>
         </GlassCard>
       </motion.div>
 
-      {/* Legend */}
-      <div className="mt-4 flex items-center gap-3 text-xs text-foreground/40">
+      <div className="mt-4 flex flex-wrap items-center gap-3 text-xs text-foreground/40">
         <span>Center: {coords.lat.toFixed(2)}, {coords.lon.toFixed(2)}</span>
         <span>·</span>
-        <span>Base: CartoDB Dark · Overlay: OpenWeatherMap</span>
+        <span>Live overlays from OpenWeatherMap · base map by Esri</span>
       </div>
     </div>
   );

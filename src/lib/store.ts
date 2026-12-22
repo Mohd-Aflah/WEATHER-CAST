@@ -1,52 +1,42 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import type { AirQualityData, CurrentWeather, ForecastData } from './weather-api';
 
-export interface WeatherData {
-  name: string;
-  coord: { lat: number; lon: number };
-  main: { temp: number; feels_like: number; humidity: number; pressure: number };
-  weather: { id: number; main: string; description: string; icon: string }[];
-  wind: { speed: number; deg: number };
-  visibility: number;
-  sys: { sunrise: number; sunset: number; country: string };
-}
+export type Units = 'metric' | 'imperial';
 
-export interface ForecastData {
-  list: {
-    dt: number;
-    main: { temp: number; feels_like: number; humidity: number; pressure: number };
-    weather: { id: number; main: string; description: string; icon: string }[];
-    wind: { speed: number; deg: number };
-    pop: number;
-  }[];
-  city: { name: string; coord: { lat: number; lon: number }; sunrise: number; sunset: number };
-}
-
-export interface AirQualityData {
-  list: {
-    main: { aqi: number };
-    components: { co: number; no: number; no2: number; o3: number; so2: number; pm2_5: number; pm10: number; nh3: number };
-  }[];
+export interface Coords {
+  lat: number;
+  lon: number;
 }
 
 interface WeatherState {
   currentCity: string | null;
-  coords: { lat: number; lon: number } | null;
-  currentWeather: WeatherData | null;
+  coords: Coords | null;
+  currentWeather: CurrentWeather | null;
   forecast: ForecastData | null;
   airQuality: AirQualityData | null;
   favorites: string[];
   recentCities: string[];
+  travelCities: string[];
+  units: Units;
+  /** When the current weather was last fetched (ms). */
+  lastUpdated: number | null;
   isLoading: boolean;
   error: string | null;
 
-  setCurrentCity: (city: string, coords: { lat: number; lon: number }) => void;
-  setWeatherData: (current: WeatherData, forecast: ForecastData, aqi: AirQualityData) => void;
+  setWeather: (data: {
+    city: string;
+    coords: Coords;
+    current: CurrentWeather;
+    forecast: ForecastData;
+    airQuality: AirQualityData | null;
+  }) => void;
   setLoading: (loading: boolean) => void;
   setError: (error: string | null) => void;
-  addFavorite: (city: string) => void;
-  removeFavorite: (city: string) => void;
+  toggleFavorite: (city: string) => void;
   addRecent: (city: string) => void;
+  setTravelCities: (cities: string[]) => void;
+  toggleUnits: () => void;
 }
 
 export const useWeatherStore = create<WeatherState>()(
@@ -59,27 +49,42 @@ export const useWeatherStore = create<WeatherState>()(
       airQuality: null,
       favorites: [],
       recentCities: [],
+      travelCities: [],
+      units: 'metric',
+      lastUpdated: null,
       isLoading: false,
       error: null,
 
-      setCurrentCity: (city, coords) => set({ currentCity: city, coords }),
-      setWeatherData: (current, forecast, aqi) => set({ currentWeather: current, forecast, airQuality: aqi }),
-      setLoading: (loading) => set({ isLoading: loading }),
+      setWeather: ({ city, coords, current, forecast, airQuality }) =>
+        set({ currentCity: city, coords, currentWeather: current, forecast, airQuality, error: null, lastUpdated: Date.now() }),
+      setLoading: (isLoading) => set({ isLoading }),
       setError: (error) => set({ error }),
-      addFavorite: (city) => set((state) => ({
-        favorites: state.favorites.includes(city) ? state.favorites : [...state.favorites, city]
-      })),
-      removeFavorite: (city) => set((state) => ({
-        favorites: state.favorites.filter((c) => c !== city)
-      })),
-      addRecent: (city) => set((state) => {
-        const filtered = state.recentCities.filter((c) => c !== city);
-        return { recentCities: [city, ...filtered].slice(0, 10) };
-      }),
+      toggleFavorite: (city) =>
+        set((state) => ({
+          favorites: state.favorites.includes(city)
+            ? state.favorites.filter((c) => c !== city)
+            : [...state.favorites, city],
+        })),
+      addRecent: (city) =>
+        set((state) => ({
+          recentCities: [city, ...state.recentCities.filter((c) => c.toLowerCase() !== city.toLowerCase())].slice(0, 10),
+        })),
+      setTravelCities: (travelCities) => set({ travelCities }),
+      toggleUnits: () => set((state) => ({ units: state.units === 'metric' ? 'imperial' : 'metric' })),
     }),
     {
       name: 'weathercast-storage',
-      partialize: (state) => ({ favorites: state.favorites, recentCities: state.recentCities }),
-    }
-  )
+      version: 1,
+      // Persist the last location too, so a reload restores it instead of starting empty.
+      partialize: (state) => ({
+        favorites: state.favorites,
+        recentCities: state.recentCities,
+        currentCity: state.currentCity,
+        coords: state.coords,
+        travelCities: state.travelCities,
+        units: state.units,
+      }),
+      migrate: (persisted) => persisted as WeatherState,
+    },
+  ),
 );

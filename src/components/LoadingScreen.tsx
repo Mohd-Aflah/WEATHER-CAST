@@ -2,7 +2,7 @@ import { motion } from 'framer-motion';
 
 export function LoadingScreen() {
   return (
-    <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-background perspective-[1000px]">
+    <div className="min-h-[70vh] flex flex-col items-center justify-center perspective-[1000px]" role="status" aria-label="Loading">
       <motion.div
         initial={{ opacity: 0, z: -100 }}
         animate={{ opacity: 1, z: 0 }}
@@ -17,7 +17,7 @@ export function LoadingScreen() {
             transition={{ repeat: Infinity, duration: 2, ease: 'linear' }}
             className="absolute inset-0 rounded-full border border-primary/40"
             style={{ 
-              boxShadow: '0 0 20px rgba(var(--primary), 0.3), inset 0 0 20px rgba(var(--primary), 0.3)' 
+              boxShadow: '0 0 20px hsl(var(--primary) / 0.3), inset 0 0 20px hsl(var(--primary) / 0.3)' 
             }}
           />
           <motion.div
@@ -25,7 +25,7 @@ export function LoadingScreen() {
             transition={{ repeat: Infinity, duration: 2.5, ease: 'linear' }}
             className="absolute inset-2 rounded-full border border-primary/60"
             style={{ 
-              boxShadow: '0 0 15px rgba(var(--primary), 0.4), inset 0 0 15px rgba(var(--primary), 0.4)' 
+              boxShadow: '0 0 15px hsl(var(--primary) / 0.4), inset 0 0 15px hsl(var(--primary) / 0.4)' 
             }}
           />
           <motion.div
@@ -33,7 +33,7 @@ export function LoadingScreen() {
             transition={{ repeat: Infinity, duration: 3, ease: 'linear' }}
             className="absolute inset-4 rounded-full border-2 border-primary"
             style={{ 
-              boxShadow: '0 0 10px rgba(var(--primary), 0.6), inset 0 0 10px rgba(var(--primary), 0.6)' 
+              boxShadow: '0 0 10px hsl(var(--primary) / 0.6), inset 0 0 10px hsl(var(--primary) / 0.6)' 
             }}
           />
           {/* Core Energy Sphere */}
@@ -42,7 +42,7 @@ export function LoadingScreen() {
               animate={{ scale: [1, 1.3, 1], opacity: [0.7, 1, 0.7] }}
               transition={{ repeat: Infinity, duration: 1.5, ease: 'easeInOut' }}
               className="w-6 h-6 rounded-full bg-primary"
-              style={{ filter: 'blur(3px) drop-shadow(0 0 12px rgba(var(--primary), 1))' }}
+              style={{ filter: 'blur(3px) drop-shadow(0 0 12px hsl(var(--primary) / 1))' }}
             />
           </div>
         </div>

@@ -1,70 +1,85 @@
-const API_KEY = import.meta.env.VITE_OPENWEATHER_API_KEY as string;
+const API_KEY = ((import.meta.env.VITE_OPENWEATHER_API_KEY as string | undefined) ?? '').trim();
 const BASE = 'https://api.openweathermap.org/data/2.5';
 const GEO = 'https://api.openweathermap.org/geo/1.0';
 
 /** Returns true when the API key env var is present in the bundle. */
 export function hasApiKey(): boolean {
-  return typeof API_KEY === 'string' && API_KEY.trim().length > 0;
+  return API_KEY.length > 0;
 }
 
-async function api<T>(url: string): Promise<T> {
-  // Catch missing key before any network call
+const STATUS_MESSAGES: Record<number, string> = {
+  401: 'Invalid or missing API key. Add a valid VITE_OPENWEATHER_API_KEY to your environment and redeploy.',
+  404: 'City not found. Check the spelling and try again.',
+  429: 'API rate limit exceeded. Please wait a moment and try again.',
+};
+
+async function api<T>(url: string, signal?: AbortSignal): Promise<T> {
   if (!hasApiKey()) {
     throw new Error('API key is not configured. Set VITE_OPENWEATHER_API_KEY in your environment.');
   }
 
-  const res = await fetch(url);
+  let res: Response;
+  try {
+    res = await fetch(`${url}&appid=${API_KEY}`, { signal });
+  } catch (err) {
+    if ((err as Error)?.name === 'AbortError') throw err;
+    throw new Error('Network error. Check your connection and try again.');
+  }
 
   if (!res.ok) {
-    // Try to parse the structured JSON error OpenWeatherMap returns
-    let message = `Request failed (${res.status})`;
-    try {
-      const body = await res.clone().json();
-      if (body?.message) {
-        // Map well-known status codes to clear user messages
-        if (res.status === 401) {
-          message = 'Invalid or missing API key. Add a valid VITE_OPENWEATHER_API_KEY to your environment and redeploy.';
-        } else if (res.status === 404) {
-          message = 'City not found. Check the spelling and try again.';
-        } else if (res.status === 429) {
-          message = 'API rate limit exceeded. Please wait a moment and try again.';
-        } else {
-          message = body.message;
-        }
+    let message = STATUS_MESSAGES[res.status] ?? `Request failed (${res.status})`;
+    if (!STATUS_MESSAGES[res.status]) {
+      try {
+        const body = await res.json();
+        if (typeof body?.message === 'string' && body.message) message = body.message;
+      } catch {
+        // Non-JSON body — keep the status-based message
       }
-    } catch {
-      // Non-JSON body — fall back to status-based message
     }
     throw new Error(message);
   }
 
-  return res.json();
+  return res.json() as Promise<T>;
 }
 
-export const fetchCurrentWeather = (city: string) =>
-  api<CurrentWeather>(`${BASE}/weather?q=${encodeURIComponent(city)}&units=metric&appid=${API_KEY}`);
+const q = encodeURIComponent;
 
-export const fetchCurrentWeatherByCoords = (lat: number, lon: number) =>
-  api<CurrentWeather>(`${BASE}/weather?lat=${lat}&lon=${lon}&units=metric&appid=${API_KEY}`);
+export const fetchCurrentWeather = (city: string, signal?: AbortSignal) =>
+  api<CurrentWeather>(`${BASE}/weather?q=${q(city)}&units=metric`, signal);
 
-export const fetchForecast = (city: string) =>
-  api<ForecastData>(`${BASE}/forecast?q=${encodeURIComponent(city)}&units=metric&appid=${API_KEY}`);
+export const fetchCurrentWeatherByCoords = (lat: number, lon: number, signal?: AbortSignal) =>
+  api<CurrentWeather>(`${BASE}/weather?lat=${lat}&lon=${lon}&units=metric`, signal);
 
-export const fetchForecastByCoords = (lat: number, lon: number) =>
-  api<ForecastData>(`${BASE}/forecast?lat=${lat}&lon=${lon}&units=metric&appid=${API_KEY}`);
+export const fetchForecastByCoords = (lat: number, lon: number, signal?: AbortSignal) =>
+  api<ForecastData>(`${BASE}/forecast?lat=${lat}&lon=${lon}&units=metric`, signal);
 
-export const fetchAirQuality = (lat: number, lon: number) =>
-  api<AirQualityData>(`${BASE}/air_pollution?lat=${lat}&lon=${lon}&appid=${API_KEY}`);
+export const fetchAirQuality = (lat: number, lon: number, signal?: AbortSignal) =>
+  api<AirQualityData>(`${BASE}/air_pollution?lat=${lat}&lon=${lon}`, signal);
 
-export const searchCities = (query: string) =>
-  api<GeoResult[]>(`${GEO}/direct?q=${encodeURIComponent(query)}&limit=5&appid=${API_KEY}`);
+export const searchCities = (query: string, signal?: AbortSignal) =>
+  api<GeoResult[]>(`${GEO}/direct?q=${q(query)}&limit=5`, signal);
 
-export const reverseGeocode = (lat: number, lon: number) =>
-  api<GeoResult[]>(`${GEO}/reverse?lat=${lat}&lon=${lon}&limit=1&appid=${API_KEY}`);
+export const reverseGeocode = (lat: number, lon: number, signal?: AbortSignal) =>
+  api<GeoResult[]>(`${GEO}/reverse?lat=${lat}&lon=${lon}&limit=1`, signal);
+
+export function getWeatherTileUrl(layer: string) {
+  return `https://tile.openweathermap.org/map/${layer}/{z}/{x}/{y}.png?appid=${API_KEY}`;
+}
+
+// ───────────────────────── Types ─────────────────────────
+
+export interface WeatherCondition {
+  id: number;
+  main: string;
+  description: string;
+  icon: string;
+}
 
 export interface CurrentWeather {
   id: number;
   name: string;
+  /** Shift in seconds from UTC for the city. */
+  timezone: number;
   sys: { country: string; sunrise: number; sunset: number };
   coord: { lat: number; lon: number };
   main: {
@@ -75,7 +90,7 @@ export interface CurrentWeather {
     humidity: number;
     pressure: number;
   };
-  weather: { id: number; main: string; description: string; icon: string }[];
+  weather: WeatherCondition[];
   wind: { speed: number; deg: number; gust?: number };
   visibility: number;
   clouds: { all: number };
@@ -92,7 +107,7 @@ export interface ForecastItem {
     humidity: number;
     pressure: number;
   };
-  weather: { id: number; main: string; description: string; icon: string }[];
+  weather: WeatherCondition[];
   wind: { speed: number; deg: number };
   pop: number;
   clouds: { all: number };
@@ -101,7 +116,13 @@ export interface ForecastItem {
 
 export interface ForecastData {
   list: ForecastItem[];
-  city: { name: string; coord: { lat: number; lon: number }; sunrise: number; sunset: number };
+  city: {
+    name: string;
+    coord: { lat: number; lon: number };
+    sunrise: number;
+    sunset: number;
+    timezone: number;
+  };
 }
 
 export interface AirQualityData {
@@ -123,67 +144,60 @@ export interface GeoResult {
   lon: number;
 }
 
+export interface DayForecast {
+  date: string;
+  /** Short weekday name in the city's local time. */
+  weekday: string;
+  tempMin: number;
+  tempMax: number;
+  weather: WeatherCondition;
+  pop: number;
+  humidity: number;
+}
+
+// ───────────────────────── Helpers ─────────────────────────
+
 export function getAQILabel(aqi: number) {
-  return ['', 'Good', 'Fair', 'Moderate', 'Poor', 'Very Poor'][aqi] ?? 'Unknown';
+  return ['Unknown', 'Good', 'Fair', 'Moderate', 'Poor', 'Very Poor'][aqi] ?? 'Unknown';
 }
 
 export function getAQIColor(aqi: number) {
-  return ['', '#22c55e', '#eab308', '#f97316', '#ef4444', '#a855f7'][aqi] ?? '#6b7280';
+  return ['#6b7280', '#22c55e', '#eab308', '#f97316', '#ef4444', '#a855f7'][aqi] ?? '#6b7280';
 }
 
 export function windDirLabel(deg: number) {
-  const dirs = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
-  return dirs[Math.round(deg / 22.5) % 16];
+  const dirs = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+  return dirs[((Math.round(deg / 22.5) % 16) + 16) % 16];
 }
 
 export function formatTemp(t: number) {
-  return `${Math.round(t)}°`;
+  // `|| 0` turns -0 into 0 so we never render "-0°"
+  return `${Math.round(t) || 0}°`;
 }
 
-export function getWeatherTileUrl(layer: string) {
-  return `https://tile.openweathermap.org/map/${layer}/{z}/{x}/{y}.png?appid=${API_KEY}`;
+/** Dew point (°C) using the Magnus formula. */
+export function dewPoint(tempC: number, humidity: number) {
+  const a = 17.62;
+  const b = 243.12;
+  const gamma = Math.log(Math.max(humidity, 1) / 100) + (a * tempC) / (b + tempC);
+  return (b * gamma) / (a - gamma);
 }
 
-export function getMoonPhase(date: Date) {
-  const lp = 2551443;
-  const newMoon = new Date(1970, 0, 7, 20, 35, 0).getTime() / 1000;
-  const now = date.getTime() / 1000;
-  const phase = ((now - newMoon) % lp) / lp;
-  const index = Math.floor(phase * 8) % 8;
-  const names = ['New Moon','Waxing Crescent','First Quarter','Waxing Gibbous','Full Moon','Waning Gibbous','Last Quarter','Waning Crescent'];
-  const illumination = Math.round(Math.abs(Math.sin(phase * Math.PI)) * 100);
-  return { name: names[index], illumination };
+/**
+ * Format a unix timestamp in the city's own local time (not the viewer's).
+ * `tzOffset` is the city's shift from UTC in seconds, as returned by OpenWeatherMap.
+ */
+export function formatCityTime(
+  ts: number,
+  tzOffset: number,
+  opts: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' },
+) {
+  return new Date((ts + tzOffset) * 1000).toLocaleString([], { ...opts, timeZone: 'UTC' });
 }
 
-export function getDayForecast(forecast: ForecastData): DayForecast[] {
-  const days: Record<string, ForecastItem[]> = {};
-  forecast.list.forEach(item => {
-    const day = item.dt_txt.split(' ')[0];
-    if (!days[day]) days[day] = [];
-    days[day].push(item);
-  });
-  return Object.entries(days).slice(0, 7).map(([date, items]) => {
-    const temps = items.map(i => i.main.temp);
-    const maxPop = Math.max(...items.map(i => i.pop));
-    const midItem = items[Math.floor(items.length / 2)];
-    return {
-      date,
-      tempMin: Math.round(Math.min(...temps)),
-      tempMax: Math.round(Math.max(...temps)),
-      weather: midItem.weather[0],
-      pop: Math.round(maxPop * 100),
-      humidity: midItem.main.humidity,
-    };
-  });
-}
-
-export interface DayForecast {
-  date: string;
-  tempMin: number;
-  tempMax: number;
-  weather: { id: number; main: string; description: string; icon: string };
-  pop: number;
-  humidity: number;
+/** Hour of day (0-23) in the city's local time. */
+export function cityHour(ts: number, tzOffset: number) {
+  return new Date((ts + tzOffset) * 1000).getUTCHours();
 }
 
 export function getWeatherCondition(id: number) {
@@ -196,17 +210,31 @@ export function getWeatherCondition(id: number) {
   return 'clouds';
 }
 
-export function getSunTimes(sunrise: number, sunset: number) {
-  const fmt = (ts: number) => {
-    const d = new Date(ts * 1000);
-    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  };
-  const goldenHourMorning = fmt(sunrise + 3600);
-  const goldenHourEvening = fmt(sunset - 3600);
-  return {
-    sunrise: fmt(sunrise),
-    sunset: fmt(sunset),
-    goldenHourMorning,
-    goldenHourEvening,
-  };
+/** Groups the 3-hourly forecast into days in the city's local time. */
+export function getDayForecast(forecast: ForecastData): DayForecast[] {
+  const tz = forecast.city.timezone ?? 0;
+  const days = new Map<string, ForecastItem[]>();
+  for (const item of forecast.list) {
+    const day = new Date((item.dt + tz) * 1000).toISOString().slice(0, 10);
+    const bucket = days.get(day);
+    if (bucket) bucket.push(item);
+    else days.set(day, [item]);
+  }
+
+  return [...days.entries()].map(([date, items]) => {
+    const temps = items.map(i => i.main.temp);
+    // Prefer the reading closest to local midday as the day's representative condition
+    const midItem = items.reduce((best, i) =>
+      Math.abs(cityHour(i.dt, tz) - 13) < Math.abs(cityHour(best.dt, tz) - 13) ? i : best,
+    );
+    return {
+      date,
+      weekday: formatCityTime(items[0].dt, tz, { weekday: 'short' }),
+      tempMin: Math.round(Math.min(...items.map(i => i.main.temp_min), ...temps)),
+      tempMax: Math.round(Math.max(...items.map(i => i.main.temp_max), ...temps)),
+      weather: midItem.weather[0],
+      pop: Math.round(Math.max(...items.map(i => i.pop)) * 100),
+      humidity: midItem.main.humidity,
+    };
+  });
 }
