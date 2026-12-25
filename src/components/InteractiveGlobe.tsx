@@ -11,12 +11,13 @@ interface CountryFeature {
   geometry: { type: 'Polygon' | 'MultiPolygon'; coordinates: number[][][] | number[][][][] };
 }
 
-const TEXTURE_BASE = 'https://raw.githubusercontent.com/mrdoob/three.js/master/examples/textures/planets';
+// Pinned releases on a CDN, so upstream changes can't break the globe.
+const TEXTURE_BASE = 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r184/examples/textures/planets';
 const COLOR_MAP = `${TEXTURE_BASE}/earth_atmos_2048.jpg`;
 const NORMAL_MAP = `${TEXTURE_BASE}/earth_normal_2048.jpg`;
 const CLOUDS_MAP = `${TEXTURE_BASE}/earth_clouds_1024.png`;
 const COUNTRIES_URL =
-  'https://raw.githubusercontent.com/vasturiano/react-globe.gl/master/example/datasets/ne_110m_admin_0_countries.geojson';
+  'https://cdn.jsdelivr.net/gh/vasturiano/react-globe.gl@v2.38.0/example/datasets/ne_110m_admin_0_countries.geojson';
 
 function useWindowSize() {
   const [size, setSize] = useState(() => [window.innerWidth, window.innerHeight] as const);
@@ -82,7 +83,7 @@ export default function InteractiveGlobe({ onCountryClick }: InteractiveGlobePro
     if (!globe) return;
 
     const controls = globe.controls() as { autoRotate: boolean; autoRotateSpeed: number; enableZoom: boolean };
-    controls.autoRotate = true;
+    controls.autoRotate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     controls.autoRotateSpeed = 0.5;
     controls.enableZoom = true;
     globe.pointOfView({ altitude: window.innerWidth < 768 ? 3.5 : 2.5 }, 0);

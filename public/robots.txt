@@ -1,2 +1,4 @@
 User-agent: *
 Allow: /
+
+Sitemap: https://weathercast.aflah.xyz/sitemap.xml

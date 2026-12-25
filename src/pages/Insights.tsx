@@ -1,23 +1,19 @@
 import { motion } from 'framer-motion';
-import { Lightbulb, Shirt, Car, Bike, Waves, PersonStanding, Thermometer } from 'lucide-react';
+import { Lightbulb, Shirt, Car, Bike, Waves, PersonStanding, Thermometer, Clock } from 'lucide-react';
 import { useWeatherStore } from '@/lib/store';
 import { useUnits } from '@/hooks/use-units';
 import { GlassCard } from '@/components/GlassCard';
 import { NoWeatherData, PageTitle } from '@/components/PageState';
 import { WeatherIcon } from '@/components/WeatherIcon';
+import { useNow } from '@/hooks/use-now';
 import { estimateUVIndex } from '@/lib/astro';
-import { cityHour, getAQILabel, type CurrentWeather, type AirQualityData } from '@/lib/weather-api';
+import { activityScores, conditions, outdoorSlots } from '@/lib/insights';
+import {
+  cityHour, formatCityTime, getAQILabel, upcoming,
+  type CurrentWeather, type AirQualityData, type ForecastData,
+} from '@/lib/weather-api';
 
 type Units = ReturnType<typeof useUnits>;
-
-/** Condition flags from an OpenWeatherMap condition id. */
-function conditions(id: number) {
-  return {
-    rain: id >= 300 && id < 600, // drizzle + rain
-    snow: id >= 600 && id < 700,
-    storm: id >= 200 && id < 300,
-  };
-}
 
 interface Score {
   label: string;
@@ -27,65 +23,8 @@ interface Score {
   note: string;
 }
 
-function computeScores(w: CurrentWeather, aqi: AirQualityData | null): Score[] {
-  const temp = w.main.temp;
-  const wind = w.wind.speed;
-  const humidity = w.main.humidity;
-  const { rain, snow, storm } = conditions(w.weather[0].id);
-  const aqiVal = aqi?.list?.[0]?.main?.aqi ?? 1;
-
-  const clamp = (v: number) => Math.max(0, Math.min(100, Math.round(v)));
-
-  const runScore = clamp(
-    80
-    - (temp > 30 ? (temp - 30) * 5 : 0)
-    - (temp < 5 ? (5 - temp) * 5 : 0)
-    - (rain ? 30 : 0)
-    - (snow ? 40 : 0)
-    - (storm ? 60 : 0)
-    - (wind > 10 ? (wind - 10) * 2 : 0)
-    - (aqiVal > 3 ? 20 : 0)
-  );
-
-  const cycleScore = clamp(
-    85
-    - (temp > 32 ? (temp - 32) * 4 : 0)
-    - (temp < 0 ? (0 - temp) * 6 : 0)
-    - (rain ? 40 : 0)
-    - (snow ? 50 : 0)
-    - (storm ? 70 : 0)
-    - (wind > 8 ? (wind - 8) * 3 : 0)
-  );
-
-  const driveScore = clamp(
-    90
-    - (rain ? 15 : 0)
-    - (snow ? 30 : 0)
-    - (storm ? 40 : 0)
-    - (w.visibility < 1000 ? 25 : 0)
-    - (wind > 15 ? 10 : 0)
-  );
-
-  const beachScore = clamp(
-    20
-    + (temp > 20 ? (temp - 20) * 5 : 0)
-    + (w.clouds.all < 30 ? 30 : 0)
-    - (rain ? 60 : 0)
-    - (storm ? 80 : 0)
-    - (wind > 8 ? 15 : 0)
-    - (humidity > 80 ? 10 : 0)
-    - (temp < 15 ? 30 : 0)
-  );
-
-  const outdoorScore = clamp(
-    75
-    - (rain ? 35 : 0)
-    - (snow ? 20 : 0)
-    - (storm ? 60 : 0)
-    - (temp > 35 ? 20 : 0)
-    - (temp < -5 ? 20 : 0)
-    - (aqiVal > 3 ? 15 : 0)
-  );
+function describeScores(w: CurrentWeather, aqi: AirQualityData | null): Score[] {
+  const { running: runScore, cycling: cycleScore, driving: driveScore, beach: beachScore, outdoor: outdoorScore } = activityScores(w, aqi);
 
   return [
     { label: 'Running', icon: PersonStanding, score: runScore, color: '#22c55e', note: runScore > 70 ? 'Great conditions' : runScore > 40 ? 'Manageable' : 'Not recommended' },
@@ -122,7 +61,8 @@ function generateSummary(w: CurrentWeather, aqi: AirQualityData | null, city: st
   const { rain, snow, storm } = conditions(w.weather[0].id);
   const article = /^[aeiou]/i.test(desc) ? 'an' : 'a';
 
-  return `It's ${article} ${desc} ${period} in ${city} at ${u.tu(w.main.temp)}, feeling like ${u.tu(w.main.feels_like)}. ` +
+  return (
+    `It's ${article} ${desc} ${period} in ${city} at ${u.tu(w.main.temp)}, feeling like ${u.tu(w.main.feels_like)}. ` +
     (aqiVal ? `The air quality is ${getAQILabel(aqiVal).toLowerCase()}, with ` : 'With ') +
     `humidity at ${w.main.humidity}% and winds at ${u.s(w.wind.speed)}. ` +
     (storm
@@ -131,10 +71,57 @@ function generateSummary(w: CurrentWeather, aqi: AirQualityData | null, city: st
         ? 'Expect rain — carry an umbrella if heading out. '
         : snow
           ? 'Snow is falling — watch for slippery surfaces. '
-          : w.weather[0].id === 800
-            ? 'Clear skies make for a pleasant day. '
-            : '') +
-    'Plan your outdoor activities accordingly.';
+          : w.main.feels_like > 35
+            ? 'It is very hot — drink water and keep to the shade. '
+            : w.main.feels_like < 0
+              ? 'It is freezing — wrap up well before heading out. '
+              : (aqiVal ?? 1) > 3
+                ? 'Air quality is poor — keep outdoor exercise light. '
+                : w.weather[0].id === 800
+                  ? `Clear skies make for a pleasant ${period}. `
+                  : '')
+  ).trim();
+}
+
+const slotColor = (score: number) => (score >= 70 ? '#22c55e' : score >= 40 ? '#eab308' : '#ef4444');
+
+function BestTimeOutside({ forecast }: { forecast: ForecastData }) {
+  const u = useUnits();
+  const now = useNow(60_000);
+  const tz = forecast.city.timezone;
+  const slots = outdoorSlots(upcoming(forecast, now).slice(0, 8), forecast.city.coord.lat, forecast.city.coord.lon);
+  if (!slots.length) return null;
+  const best = slots.reduce((a, b) => (b.score > a.score ? b : a));
+
+  return (
+    <GlassCard className="p-5">
+      <div className="flex items-center gap-2 mb-1">
+        <Clock size={16} className="text-green-500" />
+        <h3 className="text-sm font-semibold text-foreground/70 uppercase tracking-wide">Best Time to Be Outside</h3>
+      </div>
+      <p className="text-sm text-foreground/70 mb-4">
+        {best.score >= 40
+          ? <>Around <strong className="text-foreground">{formatCityTime(best.item.dt, tz, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</strong> looks best: feels like {u.tu(best.item.main.feels_like)}, {Math.round(best.item.pop * 100)}% chance of rain.</>
+          : 'No comfortable window in the next 24 hours.'}
+      </p>
+      <ol className="grid grid-cols-4 sm:grid-cols-8 gap-2">
+        {slots.map(({ item, score }) => (
+          <li
+            key={item.dt}
+            className={`flex flex-col items-center gap-1.5 p-2 rounded-xl border text-center ${item === best.item && score >= 40 ? 'border-green-500/50 bg-green-500/10' : 'border-foreground/[0.06] bg-foreground/[0.02]'}`}
+          >
+            <span className="text-[11px] text-foreground/60 whitespace-nowrap">{formatCityTime(item.dt, tz, { hour: 'numeric' })}</span>
+            <div className="w-2 h-14 rounded-full bg-foreground/10 flex items-end overflow-hidden" aria-hidden>
+              <div className="w-full rounded-full" style={{ height: `${Math.max(6, score)}%`, background: slotColor(score) }} />
+            </div>
+            <span className="text-sm font-semibold" aria-label={`Score ${score} of 100`}>{score}</span>
+            <span className="text-[11px] text-foreground/60">{u.t(item.main.feels_like)}</span>
+          </li>
+        ))}
+      </ol>
+      <p className="text-xs text-foreground/60 mt-3">Scored out of 100 from feels-like temperature, rain chance, wind and daylight.</p>
+    </GlassCard>
+  );
 }
 
 function ScoreRing({ score, color }: { score: number; color: string }) {
@@ -166,6 +153,7 @@ function ScoreRing({ score, color }: { score: number; color: string }) {
 
 export default function Insights() {
   const w = useWeatherStore((s) => s.currentWeather);
+  const forecast = useWeatherStore((s) => s.forecast);
   const airQuality = useWeatherStore((s) => s.airQuality);
   const cityName = useWeatherStore((s) => s.currentCity);
   const u = useUnits();
@@ -173,7 +161,7 @@ export default function Insights() {
   if (!w) return <NoWeatherData />;
 
   const city = cityName ?? w.name;
-  const scores = computeScores(w, airQuality);
+  const scores = describeScores(w, airQuality);
   const summary = generateSummary(w, airQuality, city, u);
   const { rain, snow } = conditions(w.weather[0].id);
   const { items: clothing, summary: clothingSummary } = getClothingRec(w.main.feels_like, rain || snow, w.wind.speed);
@@ -196,10 +184,16 @@ export default function Insights() {
                 <h3 className="text-sm font-semibold text-foreground/70 uppercase tracking-wide mb-2">Daily Summary</h3>
                 <p className="text-foreground/80 leading-relaxed">{summary}</p>
               </div>
-              <WeatherIcon weatherId={w.weather[0].id} size={48} className="shrink-0 hidden sm:block" />
+              <WeatherIcon weatherId={w.weather[0].id} icon={w.weather[0].icon} size={48} className="shrink-0 hidden sm:block" />
             </div>
           </GlassCard>
         </motion.div>
+
+        {forecast && (
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.12 }} className="md:col-span-2">
+            <BestTimeOutside forecast={forecast} />
+          </motion.div>
+        )}
 
         {/* Activity scores */}
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }}>
@@ -214,7 +208,7 @@ export default function Insights() {
                       <s.icon size={16} style={{ color: s.color }} />
                       <span className="text-sm font-semibold text-foreground/90">{s.label}</span>
                     </div>
-                    <span className="text-xs text-foreground/50">{s.note}</span>
+                    <span className="text-xs text-foreground/60">{s.note}</span>
                   </div>
                 </div>
               ))}
@@ -256,9 +250,9 @@ export default function Insights() {
                 { label: 'UV Index (est.)', value: String(uv), desc: uv <= 2 ? 'Low' : uv <= 5 ? 'Moderate — sunscreen' : uv <= 7 ? 'High — cover up' : 'Very high — avoid midday sun' },
               ].map(item => (
                 <div key={item.label} className="p-3 rounded-xl bg-foreground/[0.03] border border-foreground/[0.06]">
-                  <p className="text-xs text-foreground/40 mb-1">{item.label}</p>
+                  <p className="text-xs text-foreground/60 mb-1">{item.label}</p>
                   <p className="text-lg font-bold text-foreground">{item.value}</p>
-                  <p className="text-xs text-violet-400/70">{item.desc}</p>
+                  <p className="text-xs text-violet-600 dark:text-violet-400">{item.desc}</p>
                 </div>
               ))}
             </div>

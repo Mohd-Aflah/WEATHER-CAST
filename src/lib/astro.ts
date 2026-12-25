@@ -95,6 +95,15 @@ export function getSunEvents(ms: number, lat: number, lon: number): SunEvents {
 }
 
 /**
+ * OpenWeatherMap reports sunrise/sunset as 0 where the sun doesn't cross the horizon that day.
+ * Returns which kind of day it is, or null on a normal day.
+ */
+export function polarState(sunrise: number, sunset: number, ms: number, lat: number, lon: number): 'day' | 'night' | null {
+  if (sunrise > 0 && sunset > sunrise) return null;
+  return sunAltitude(getSunEvents(ms, lat, lon).noon * 1000, lat, lon) > 0 ? 'day' : 'night';
+}
+
+/**
  * Rough clear-sky UV index estimate from solar elevation, attenuated by cloud cover.
  * OpenWeatherMap's free tier has no UV data, so this is labelled as an estimate in the UI.
  */

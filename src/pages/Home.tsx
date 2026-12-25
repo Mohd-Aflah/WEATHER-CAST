@@ -48,7 +48,7 @@ export default function Home() {
   const [suggestions, setSuggestions] = useState<GeoResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
-  const { fetchWeather, fetchByCoords, fetchByLocation } = useWeather();
+  const { fetchWeather, fetchByCoords, fetchByLocation, openPlace } = useWeather();
   const isLoading = useWeatherStore((s) => s.isLoading);
   const error = useWeatherStore((s) => s.error);
   const [clickedCountry, setClickedCountry] = useState<ClickedCountry | null>(null);
@@ -59,8 +59,12 @@ export default function Home() {
   const inputRef = useRef<HTMLInputElement>(null);
   const u = useUnits();
 
-  // Press "/" anywhere to jump to the search box.
+  // Press "/" anywhere to jump to the search box. Other pages link here with #search.
   useEffect(() => {
+    if (window.location.hash === '#search') {
+      inputRef.current?.focus();
+      window.history.replaceState(null, '', window.location.pathname);
+    }
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       if (e.key === '/' && !['INPUT', 'TEXTAREA'].includes(target.tagName) && !target.isContentEditable) {
@@ -197,6 +201,8 @@ export default function Home() {
                 role="combobox"
                 aria-expanded={suggestions.length > 0}
                 aria-controls="city-suggestions"
+                aria-autocomplete="list"
+                aria-activedescendant={activeIndex >= 0 ? `city-option-${activeIndex}` : undefined}
                 className="flex-1 min-w-0 bg-transparent px-3 py-3 text-foreground placeholder:text-muted-foreground text-sm outline-none"
               />
               {query && (
@@ -236,9 +242,10 @@ export default function Home() {
                   className="absolute top-full left-0 right-0 mt-2 rounded-xl border border-border/50 overflow-hidden bg-background/95 backdrop-blur-xl shadow-xl"
                 >
                   {suggestions.map((city, i) => (
-                    <li key={`${city.lat},${city.lon}`} role="option" aria-selected={i === activeIndex}>
+                    <li key={`${city.lat},${city.lon}`} id={`city-option-${i}`} role="option" aria-selected={i === activeIndex}>
                       <button
                         type="button"
+                        tabIndex={-1}
                         onClick={() => selectSuggestion(city)}
                         onMouseEnter={() => setActiveIndex(i)}
                         className={cn(
@@ -274,7 +281,7 @@ export default function Home() {
                     key={city}
                     type="button"
                     disabled={isLoading}
-                    onClick={() => void go(() => fetchWeather(city))}
+                    onClick={() => void go(() => openPlace(city))}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs glass-panel text-foreground/80 hover:text-foreground hover:border-primary/40 transition-colors disabled:opacity-50"
                   >
                     {fav ? <Star size={11} className="text-amber-400 fill-amber-400" /> : <Clock size={11} className="text-muted-foreground" />}

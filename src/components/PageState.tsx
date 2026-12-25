@@ -25,7 +25,7 @@ export function NoWeatherData({ message = 'Search for a city to see its weather.
             <p className="text-muted-foreground text-sm">{error ?? message}</p>
           </div>
           <Link
-            href="/"
+            href="/#search"
             className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-primary text-primary-foreground font-semibold hover:bg-primary/90 transition-colors"
           >
             <Search size={16} /> Search a City
@@ -44,7 +44,7 @@ export function PageTitle({ title, subtitle }: { title: ReactNode; subtitle?: Re
       className="text-2xl font-bold text-foreground mb-6"
     >
       {title}
-      {subtitle && <span className="text-foreground/40 text-base font-normal ml-2">— {subtitle}</span>}
+      {subtitle && <span className="text-foreground/60 text-base font-normal ml-2">— {subtitle}</span>}
     </motion.h1>
   );
 }

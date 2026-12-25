@@ -1,14 +1,16 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
 import { motion } from 'framer-motion';
 import {
   Home, BarChart2, Map, Globe2, Lightbulb, Telescope,
-  Sun, Moon, LayoutDashboard, AlertTriangle,
+  Sun, Moon, LayoutDashboard, AlertTriangle, Search, WifiOff,
 } from 'lucide-react';
 import { useWeather } from '@/hooks/use-weather';
 import { useTheme } from '@/lib/theme-provider';
 import { useWeatherStore } from '@/lib/store';
+import { useUnits } from '@/hooks/use-units';
 import { hasApiKey } from '@/lib/weather-api';
+import { parseSharedPlace } from '@/lib/share';
 import { cn } from '@/lib/utils';
 
 const navItems = [
@@ -23,6 +25,58 @@ const navItems = [
 
 /** Whether the "missing API key" banner is shown — pages use this to offset their content. */
 export const API_KEY_MISSING = !hasApiKey();
+
+// Read at startup, before any navigation can change the address bar.
+const sharedPlace = parseSharedPlace(window.location.search);
+
+const REFRESH_MS = 10 * 60_000;
+const RETRY_MS = 2 * 60_000;
+
+const subscribeOnline = (cb: () => void) => {
+  window.addEventListener('online', cb);
+  window.addEventListener('offline', cb);
+  return () => {
+    window.removeEventListener('online', cb);
+    window.removeEventListener('offline', cb);
+  };
+};
+
+/** Keeps the loaded location fresh on every page while the tab is visible and online. */
+function useAutoRefresh() {
+  const { fetchByCoords } = useWeather();
+  useEffect(() => {
+    let lastTry = 0;
+    const check = () => {
+      const { coords, currentCity, lastUpdated, isLoading } = useWeatherStore.getState();
+      const now = Date.now();
+      if (!coords || !lastUpdated || isLoading || !navigator.onLine || document.visibilityState !== 'visible') return;
+      if (now - lastUpdated < REFRESH_MS || now - lastTry < RETRY_MS) return;
+      lastTry = now;
+      void fetchByCoords(coords.lat, coords.lon, currentCity ?? undefined, { silent: true });
+    };
+    const id = setInterval(check, 30_000);
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('online', check);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', check);
+      window.removeEventListener('online', check);
+    };
+  }, [fetchByCoords]);
+}
+
+/** "24°C Dubai · Dashboard | Weather-Cast" */
+function useDocumentTitle() {
+  const [location] = useLocation();
+  const city = useWeatherStore((s) => s.currentCity);
+  const temp = useWeatherStore((s) => s.currentWeather?.main.temp);
+  const u = useUnits();
+  useEffect(() => {
+    const page = location === '/' ? '' : navItems.find((n) => n.path === location)?.label ?? 'Page not found';
+    const place = page && city && temp !== undefined ? `${u.tu(temp)} ${city} · ` : '';
+    document.title = page ? `${place}${page} | Weather-Cast` : 'Weather-Cast — live weather, maps & 3D globe';
+  }, [location, city, temp, u]);
+}
 
 function NavItem({ path, label, icon: Icon }: (typeof navItems)[number]) {
   const [location] = useLocation();
@@ -55,11 +109,36 @@ export default function Layout({ children }: { children: ReactNode }) {
   const toggleUnits = useWeatherStore((s) => s.toggleUnits);
   const { fetchByCoords, fetchByLocation } = useWeather();
   const started = useRef(false);
+  const [location, setLocation] = useLocation();
+  const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine);
+  useAutoRefresh();
+  useDocumentTitle();
 
-  // On first load: refresh the last viewed location, or silently try the browser's location.
+  // "/" jumps to the city search from any page (Home handles it itself).
+  useEffect(() => {
+    if (location === '/') return;
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) return;
+      e.preventDefault();
+      setLocation('/#search');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [location, setLocation]);
+
+  // On first load: open a shared link, else refresh the last location, else silently try the browser's location.
   useEffect(() => {
     if (started.current || API_KEY_MISSING) return;
     started.current = true;
+    if (sharedPlace) {
+      // Clean the address bar so a later reload restores whatever the user looked at last.
+      window.history.replaceState(null, '', window.location.pathname);
+      // Show a loading state rather than the previously viewed city.
+      useWeatherStore.setState({ currentWeather: null, forecast: null, airQuality: null, lastUpdated: null });
+      void fetchByCoords(sharedPlace.lat, sharedPlace.lon, sharedPlace.city);
+      return;
+    }
     const { coords, currentCity: city } = useWeatherStore.getState();
     if (coords) void fetchByCoords(coords.lat, coords.lon, city ?? undefined);
     else void fetchByLocation({ silent: true });
@@ -85,6 +164,16 @@ export default function Layout({ children }: { children: ReactNode }) {
               <span className="hidden lg:block max-w-[180px] truncate text-sm text-primary bg-primary/10 border border-primary/20 px-4 py-1.5 rounded-full font-medium">
                 {currentCity}
               </span>
+            )}
+            {location !== '/' && (
+              <Link
+                href="/#search"
+                aria-label="Search for a city"
+                title="Search ( / )"
+                className="p-2.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
+              >
+                <Search size={20} />
+              </Link>
             )}
             <button
               type="button"
@@ -130,6 +219,15 @@ export default function Layout({ children }: { children: ReactNode }) {
           </div>
         )}
       </motion.header>
+
+      {!online && (
+        <div
+          role="status"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-4 py-2 rounded-full glass-panel text-sm font-medium whitespace-nowrap"
+        >
+          <WifiOff size={15} className="text-amber-500" /> You're offline — showing saved weather
+        </div>
+      )}
 
       <main className={API_KEY_MISSING ? 'pt-44 sm:pt-40' : 'pt-24 sm:pt-28'}>{children}</main>
     </div>

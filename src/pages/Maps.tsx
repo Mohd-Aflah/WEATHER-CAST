@@ -1,13 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'wouter';
 import { motion } from 'framer-motion';
-import { MapContainer, TileLayer, CircleMarker, ZoomControl, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, CircleMarker, Popup, ZoomControl, useMap, useMapEvents } from 'react-leaflet';
 import { Layers, LocateFixed } from 'lucide-react';
 import 'leaflet/dist/leaflet.css';
 import { useWeatherStore } from '@/lib/store';
 import { useTheme } from '@/lib/theme-provider';
 import { GlassCard } from '@/components/GlassCard';
 import { NoWeatherData, PageTitle } from '@/components/PageState';
-import { getWeatherTileUrl, hasApiKey } from '@/lib/weather-api';
+import { SmallWeatherIcon } from '@/components/WeatherIcon';
+import { useUnits } from '@/hooks/use-units';
+import { useWeather } from '@/hooks/use-weather';
+import { fetchCurrentWeatherByCoords, getWeatherTileUrl, hasApiKey, type CurrentWeather } from '@/lib/weather-api';
 
 type Layer = 'precipitation_new' | 'wind_new' | 'temp_new' | 'clouds_new' | 'pressure_new';
 
@@ -35,6 +39,70 @@ function MapUpdater({ lat, lon, recenter }: { lat: number; lon: number; recenter
   return null;
 }
 
+interface PickedSpot {
+  lat: number;
+  lon: number;
+  weather: CurrentWeather | null;
+  error?: string;
+}
+
+/** Tap anywhere on the map to see the weather there. */
+function SpotWeather() {
+  const [spot, setSpot] = useState<PickedSpot | null>(null);
+  const request = useRef<AbortController | null>(null);
+  const [, setLocation] = useLocation();
+  const { fetchByCoords } = useWeather();
+  const u = useUnits();
+
+  useMapEvents({
+    click: ({ latlng }) => {
+      const { lat, lng: lon } = latlng.wrap();
+      request.current?.abort();
+      const controller = new AbortController();
+      request.current = controller;
+      setSpot({ lat, lon, weather: null });
+      fetchCurrentWeatherByCoords(lat, lon, controller.signal)
+        .then((weather) => {
+          if (!controller.signal.aborted) setSpot({ lat, lon, weather });
+        })
+        .catch((err) => {
+          if (!controller.signal.aborted) setSpot({ lat, lon, weather: null, error: err instanceof Error ? err.message : 'Weather unavailable' });
+        });
+    },
+  });
+  useEffect(() => () => request.current?.abort(), []);
+
+  if (!spot) return null;
+  const w = spot.weather;
+  return (
+    <Popup
+      key={`${spot.lat},${spot.lon}`}
+      position={[spot.lat, spot.lon]}
+      eventHandlers={{ remove: () => setSpot((s) => (s === spot ? null : s)) }}
+    >
+      {w ? (
+        <div className="flex flex-col gap-2 min-w-36">
+          <strong className="text-sm">{w.name || `${spot.lat.toFixed(2)}, ${spot.lon.toFixed(2)}`}{w.sys.country ? `, ${w.sys.country}` : ''}</strong>
+          <div className="flex items-center gap-2">
+            <SmallWeatherIcon weatherId={w.weather[0].id} icon={w.weather[0].icon} size={24} />
+            <span className="text-xl font-semibold">{u.tu(w.main.temp)}</span>
+          </div>
+          <span className="text-xs"><span className="capitalize">{w.weather[0].description}</span> · wind {u.s(w.wind.speed)}</span>
+          <button
+            type="button"
+            onClick={() => void fetchByCoords(spot.lat, spot.lon, w.name || undefined).then((ok) => { if (ok) setLocation('/dashboard'); })}
+            className="py-1.5 px-3 rounded-lg bg-primary text-primary-foreground text-xs font-semibold cursor-pointer"
+          >
+            Open dashboard
+          </button>
+        </div>
+      ) : (
+        <span className="text-sm">{spot.error ?? 'Loading weather…'}</span>
+      )}
+    </Popup>
+  );
+}
+
 export default function Maps() {
   const [activeLayer, setActiveLayer] = useState<Layer>('precipitation_new');
   const [opacity, setOpacity] = useState(0.8);
@@ -42,10 +110,14 @@ export default function Maps() {
   const coords = useWeatherStore((s) => s.coords);
   const currentCity = useWeatherStore((s) => s.currentCity);
   const { theme } = useTheme();
+  const u = useUnits();
 
   if (!coords) return <NoWeatherData message="Search for a city to view weather maps." />;
 
   const layer = LAYERS.find((l) => l.id === activeLayer)!;
+  const legendRange = u.imperial && activeLayer === 'temp_new'
+    ? [u.tu(-40), u.tu(40)]
+    : u.imperial && activeLayer === 'wind_new' ? [u.s(0), u.s(200)] : LEGEND_RANGE[activeLayer];
   // Esri's keyless gray canvas (CARTO's free basemaps now require an API key).
   const baseStyle = theme === 'dark' ? 'World_Dark_Gray_Base' : 'World_Light_Gray_Base';
 
@@ -133,6 +205,7 @@ export default function Maps() {
               pathOptions={{ color: '#fff', weight: 2, fillColor: '#8B5CF6', fillOpacity: 1 }}
             />
             <ZoomControl position="bottomright" />
+            <SpotWeather />
             <MapUpdater lat={coords.lat} lon={coords.lon} recenter={recenter} />
           </MapContainer>
 
@@ -141,14 +214,16 @@ export default function Maps() {
             <p className="font-semibold mb-1.5">{layer.label}</p>
             <div className="h-2 rounded-full" style={{ background: layer.legend }} />
             <div className="flex justify-between mt-1 opacity-70">
-              <span>{LEGEND_RANGE[activeLayer][0]}</span>
-              <span>{LEGEND_RANGE[activeLayer][1]}</span>
+              <span>{legendRange[0]}</span>
+              <span>{legendRange[1]}</span>
             </div>
           </div>
         </GlassCard>
       </motion.div>
 
-      <div className="mt-4 flex flex-wrap items-center gap-3 text-xs text-foreground/40">
+      <div className="mt-4 flex flex-wrap items-center gap-3 text-xs text-foreground/60">
+        <span>Tap the map for the weather at any point</span>
+        <span>·</span>
         <span>Center: {coords.lat.toFixed(2)}, {coords.lon.toFixed(2)}</span>
         <span>·</span>
         <span>Live overlays from OpenWeatherMap · base map by Esri</span>

@@ -1,9 +1,10 @@
 import { useMemo } from 'react';
+import { useNow } from '@/hooks/use-now';
 import { useWeatherStore } from '@/lib/store';
 import { GlassCard } from '@/components/GlassCard';
 import { NoWeatherData, PageTitle, Reveal, SectionTitle } from '@/components/PageState';
 import { formatCityTime } from '@/lib/weather-api';
-import { estimateUVIndex, getMoonInfo, getMoonTimes, getPlanetVisibility, getSunEvents } from '@/lib/astro';
+import { estimateUVIndex, getMoonInfo, getMoonTimes, getPlanetVisibility, getSunEvents, polarState } from '@/lib/astro';
 
 const STARS = [
   ['top-10 left-[10%]', '3s', '0s'], ['top-20 left-[30%]', '4s', '1s'], ['top-[15%] left-[60%]', '5s', '2s'],
@@ -25,8 +26,8 @@ function StarryBackground() {
   );
 }
 
-function SunArc({ sunrise, sunset, tz }: { sunrise: number; sunset: number; tz: number }) {
-  const raw = (Date.now() / 1000 - sunrise) / (sunset - sunrise);
+function SunArc({ sunrise, sunset, tz, now }: { sunrise: number; sunset: number; tz: number; now: number }) {
+  const raw = (now / 1000 - sunrise) / (sunset - sunrise);
   const pct = Math.min(1, Math.max(0, raw));
   // The track is the upper half of an ellipse centred at (200,115) with radii 160×100.
   const angle = pct * Math.PI;
@@ -114,22 +115,22 @@ function uvLabel(uv: number) {
 export default function Astronomy() {
   const w = useWeatherStore((s) => s.currentWeather);
   const cityName = useWeatherStore((s) => s.currentCity);
+  const now = useNow(60_000);
 
   const astro = useMemo(() => {
     if (!w) return null;
     const { lat, lon } = w.coord;
     const tz = w.timezone;
-    const now = Date.now();
     // Midnight at the start of today in the city's local time
     const localMidnight = (Math.floor((now / 1000 + tz) / 86400) * 86400 - tz) * 1000;
     return {
-      sun: getSunEvents(w.sys.sunrise * 1000 + 6 * 3_600_000, lat, lon),
+      sun: getSunEvents(w.sys.sunrise ? w.sys.sunrise * 1000 + 6 * 3_600_000 : now, lat, lon),
       moon: getMoonInfo(now),
       moonTimes: getMoonTimes(localMidnight, lat, lon),
       planets: getPlanetVisibility(now, lat, lon),
       uvNow: estimateUVIndex(now, lat, lon, w.clouds.all),
     };
-  }, [w]);
+  }, [w, now]);
 
   if (!w || !astro) return <NoWeatherData />;
 
@@ -137,15 +138,16 @@ export default function Astronomy() {
   const fmt = (ts: number | null) => (ts === null ? '—' : formatCityTime(ts, tz));
   const { sun, moon, moonTimes, planets, uvNow } = astro;
   const uv = uvLabel(uvNow);
-  const daylight = w.sys.sunset - w.sys.sunrise;
+  const polar = polarState(w.sys.sunrise, w.sys.sunset, now, w.coord.lat, w.coord.lon);
+  const daylightMin = Math.round((w.sys.sunset - w.sys.sunrise) / 60);
 
   const events = [
     { label: 'Civil Dawn', time: fmt(sun.dawn), color: '#60a5fa', desc: 'Morning blue hour' },
-    { label: 'Sunrise', time: fmt(w.sys.sunrise), color: '#fb923c', desc: 'Sun crosses the horizon' },
+    { label: 'Sunrise', time: fmt(w.sys.sunrise || null), color: '#fb923c', desc: 'Sun crosses the horizon' },
     { label: 'Golden Hour Ends', time: fmt(sun.goldenEnd), color: '#fbbf24', desc: 'Warm, directional light' },
     { label: 'Solar Noon', time: fmt(sun.noon), color: '#facc15', desc: 'Sun at its highest' },
     { label: 'Golden Hour Begins', time: fmt(sun.goldenStart), color: '#f97316', desc: 'Ideal for photography' },
-    { label: 'Sunset', time: fmt(w.sys.sunset), color: '#ef4444', desc: 'Sun sets below horizon' },
+    { label: 'Sunset', time: fmt(w.sys.sunset || null), color: '#ef4444', desc: 'Sun sets below horizon' },
     { label: 'Civil Dusk', time: fmt(sun.dusk), color: '#818cf8', desc: 'Evening blue hour' },
   ];
 
@@ -160,11 +162,17 @@ export default function Astronomy() {
             <div className="relative z-10">
               <div className="flex items-center justify-between mb-4">
                 <SectionTitle className="">Sun Path Today</SectionTitle>
-                <span className="text-xs text-foreground/50">
-                  {Math.floor(daylight / 3600)}h {Math.round((daylight % 3600) / 60)}m of daylight
+                <span className="text-xs text-foreground/60">
+                  {polar ? (polar === 'day' ? '24h of daylight' : 'No daylight today') : `${Math.floor(daylightMin / 60)}h ${daylightMin % 60}m of daylight`}
                 </span>
               </div>
-              <SunArc sunrise={w.sys.sunrise} sunset={w.sys.sunset} tz={tz} />
+              {polar ? (
+                <p className="py-10 text-center text-foreground/70">
+                  {polar === 'day' ? "Midnight sun — the sun doesn't set here today." : "Polar night — the sun doesn't rise here today."}
+                </p>
+              ) : (
+                <SunArc sunrise={w.sys.sunrise} sunset={w.sys.sunset} tz={tz} now={now} />
+              )}
             </div>
           </GlassCard>
         </Reveal>
@@ -178,7 +186,7 @@ export default function Astronomy() {
                   <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: item.color, boxShadow: `0 0 8px ${item.color}` }} />
                   <div className="flex-1">
                     <p className="text-sm font-medium text-foreground">{item.label}</p>
-                    <p className="text-xs text-foreground/40">{item.desc}</p>
+                    <p className="text-xs text-foreground/60">{item.desc}</p>
                   </div>
                   <span className="text-sm font-mono font-semibold" style={{ color: item.color }}>{item.time}</span>
                 </div>
@@ -196,7 +204,7 @@ export default function Astronomy() {
                 <div className="flex flex-col items-center">
                   <MoonGraphic phase={moon.phase} />
                   <p className="text-foreground font-semibold mt-3">{moon.name}</p>
-                  <p className="text-sm text-foreground/50">{moon.illumination}% illuminated</p>
+                  <p className="text-sm text-foreground/60">{moon.illumination}% illuminated</p>
                 </div>
                 <div className="mt-5 space-y-1">
                   {[
@@ -225,7 +233,7 @@ export default function Astronomy() {
               <div>
                 <SectionTitle className="mb-1">UV Index (est.)</SectionTitle>
                 <p className="text-sm font-semibold" style={{ color: uv.color }}>{uv.label}</p>
-                <p className="text-xs text-foreground/50">{uv.tip} · from sun angle & cloud cover</p>
+                <p className="text-xs text-foreground/60">{uv.tip} · from sun angle & cloud cover</p>
               </div>
             </GlassCard>
           </Reveal>
@@ -234,7 +242,7 @@ export default function Astronomy() {
         <Reveal delay={0.25} className="md:col-span-2">
           <GlassCard className="p-5">
             <SectionTitle className="mb-1">Planets Tonight</SectionTitle>
-            <p className="text-xs text-foreground/40 mb-4">Calculated for this location during darkness (sun more than 6° below the horizon).</p>
+            <p className="text-xs text-foreground/60 mb-4">Calculated for this location during darkness (sun more than 6° below the horizon).</p>
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
               {planets.map((planet) => {
                 const color = PLANET_COLORS[planet.name];
@@ -252,12 +260,12 @@ export default function Astronomy() {
                       style={{ background: color, boxShadow: planet.visible ? `0 0 10px ${color}` : 'none', opacity: planet.visible ? 1 : 0.35 }}
                     />
                     <p className="text-xs font-semibold text-foreground">{planet.name}</p>
-                    <p className={`text-xs mt-1 font-medium ${planet.visible ? 'text-green-500' : 'text-foreground/40'}`}>
+                    <p className={`text-xs mt-1 font-medium ${planet.visible ? 'text-green-500' : 'text-foreground/60'}`}>
                       {planet.visible ? 'Visible' : 'Not visible'}
                     </p>
-                    <p className="text-xs text-foreground/50 mt-0.5 leading-tight">{planet.note}</p>
+                    <p className="text-xs text-foreground/60 mt-0.5 leading-tight">{planet.note}</p>
                     {planet.visible && planet.bestTime && (
-                      <p className="text-[11px] text-foreground/40 mt-0.5">best ~{fmt(planet.bestTime)}</p>
+                      <p className="text-[11px] text-foreground/60 mt-0.5">best ~{fmt(planet.bestTime)}</p>
                     )}
                   </div>
                 );

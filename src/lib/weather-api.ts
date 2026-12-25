@@ -1,6 +1,9 @@
 const API_KEY = ((import.meta.env.VITE_OPENWEATHER_API_KEY as string | undefined) ?? '').trim();
-const BASE = 'https://api.openweathermap.org/data/2.5';
-const GEO = 'https://api.openweathermap.org/geo/1.0';
+/** Overridden only by `npm run demo`, which serves sample data locally. */
+const HOST = (import.meta.env.VITE_OPENWEATHER_HOST as string | undefined) ?? 'https://api.openweathermap.org';
+const BASE = `${HOST}/data/2.5`;
+const GEO = `${HOST}/geo/1.0`;
+const TIMEOUT_MS = 15_000;
 
 /** Returns true when the API key env var is present in the bundle. */
 export function hasApiKey(): boolean {
@@ -18,12 +21,22 @@ async function api<T>(url: string, signal?: AbortSignal): Promise<T> {
     throw new Error('API key is not configured. Set VITE_OPENWEATHER_API_KEY in your environment.');
   }
 
+  // Give up on stalled connections instead of showing a spinner forever.
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal?.aborted) abort();
+  signal?.addEventListener('abort', abort, { once: true });
+  const timer = setTimeout(abort, TIMEOUT_MS);
+
   let res: Response;
   try {
-    res = await fetch(`${url}&appid=${API_KEY}`, { signal });
+    res = await fetch(`${url}&appid=${API_KEY}`, { signal: controller.signal });
   } catch (err) {
-    if ((err as Error)?.name === 'AbortError') throw err;
+    if (signal?.aborted) throw err; // cancelled by the caller
     throw new Error('Network error. Check your connection and try again.');
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', abort);
   }
 
   if (!res.ok) {
@@ -80,7 +93,8 @@ export interface CurrentWeather {
   name: string;
   /** Shift in seconds from UTC for the city. */
   timezone: number;
-  sys: { country: string; sunrise: number; sunset: number };
+  /** sunrise/sunset are 0 during polar day and polar night. `country` is missing at sea. */
+  sys: { country?: string; sunrise: number; sunset: number };
   coord: { lat: number; lon: number };
   main: {
     temp: number;
@@ -92,7 +106,8 @@ export interface CurrentWeather {
   };
   weather: WeatherCondition[];
   wind: { speed: number; deg: number; gust?: number };
-  visibility: number;
+  /** Metres. Some stations don't report it. */
+  visibility?: number;
   clouds: { all: number };
   dt: number;
 }
@@ -210,12 +225,42 @@ export function getWeatherCondition(id: number) {
   return 'clouds';
 }
 
+/** Calendar date (YYYY-MM-DD) in the city's local time. */
+export function cityDate(ts: number, tzOffset: number) {
+  return new Date((ts + tzOffset) * 1000).toISOString().slice(0, 10);
+}
+
+/** "Name,CC" — the key used for favorites, recents and the travel list. */
+export function placeKey(name: string, country?: string) {
+  return country ? `${name},${country}` : name;
+}
+
+/** "Dubai,AE" → "Dubai" */
+export function placeName(key: string) {
+  const i = key.lastIndexOf(',');
+  return i > 0 ? key.slice(0, i) : key;
+}
+
+/** Drops 3-hour slots that have already ended, so saved (offline) data never shows the past as "next". */
+export function upcoming(forecast: ForecastData, nowMs: number): ForecastItem[] {
+  return forecast.list.filter((i) => i.dt + 3 * 3600 > nowMs / 1000);
+}
+
+/** Highest and lowest temperature over the next 24 hours, including right now. */
+export function next24hRange(current: CurrentWeather, forecast: ForecastData, nowMs: number) {
+  const temps = [current.main.temp, ...upcoming(forecast, nowMs).slice(0, 8).map((i) => i.main.temp)];
+  return { high: Math.max(...temps), low: Math.min(...temps) };
+}
+
+/** OpenWeatherMap marks night-time conditions with an "n" suffix on the icon code. */
+export const isNightIcon = (icon?: string) => !!icon?.endsWith('n');
+
 /** Groups the 3-hourly forecast into days in the city's local time. */
 export function getDayForecast(forecast: ForecastData): DayForecast[] {
   const tz = forecast.city.timezone ?? 0;
   const days = new Map<string, ForecastItem[]>();
   for (const item of forecast.list) {
-    const day = new Date((item.dt + tz) * 1000).toISOString().slice(0, 10);
+    const day = cityDate(item.dt, tz);
     const bucket = days.get(day);
     if (bucket) bucket.push(item);
     else days.set(day, [item]);

@@ -24,15 +24,12 @@ export default function NotFound() {
             </p>
           </div>
 
-          <Link href="/">
-            <motion.button
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-              className="flex items-center gap-2 px-6 py-3 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-bold tracking-wide transition-all shadow-[0_0_20px_hsl(var(--primary) / 0.3)]"
-            >
-              <Home size={16} />
-              Back to Home
-            </motion.button>
+          <Link
+            href="/"
+            className="flex items-center gap-2 px-6 py-3 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-bold tracking-wide transition-all hover:scale-[1.03] active:scale-[0.97] shadow-[0_0_20px_hsl(var(--primary)/0.3)]"
+          >
+            <Home size={16} />
+            Back to Home
           </Link>
         </GlassCard>
       </motion.div>

@@ -10,7 +10,7 @@ import { useChartColors } from '@/lib/theme-provider';
 import { GlassCard } from '@/components/GlassCard';
 import { PageTitle, SectionTitle } from '@/components/PageState';
 import { SmallWeatherIcon } from '@/components/WeatherIcon';
-import { fetchCurrentWeather, formatCityTime, type CurrentWeather } from '@/lib/weather-api';
+import { fetchCurrentWeather, formatCityTime, placeKey, type CurrentWeather } from '@/lib/weather-api';
 
 interface CityWeather {
   /** Canonical "Name,CC" key — also what's persisted. */
@@ -18,7 +18,7 @@ interface CityWeather {
   data: CurrentWeather;
 }
 
-const keyOf = (w: CurrentWeather) => `${w.name},${w.sys.country}`;
+const keyOf = (w: CurrentWeather) => placeKey(w.name, w.sys.country);
 
 function CityCard({ cityW, onRemove, onOpen }: { cityW: CityWeather; onRemove: () => void; onOpen: () => void }) {
   const isFav = useWeatherStore((s) => s.favorites.includes(cityW.key));
@@ -32,7 +32,7 @@ function CityCard({ cityW, onRemove, onOpen }: { cityW: CityWeather; onRemove: (
         type="button"
         onClick={onRemove}
         aria-label={`Remove ${w.name}`}
-        className="absolute top-3 right-3 p-1 rounded-lg text-foreground/40 hover:text-foreground/80 hover:bg-foreground/5 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-all"
+        className="absolute top-3 right-3 p-1 rounded-lg text-foreground/60 hover:text-foreground/80 hover:bg-foreground/5 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-all"
       >
         <X size={14} />
       </button>
@@ -41,9 +41,9 @@ function CityCard({ cityW, onRemove, onOpen }: { cityW: CityWeather; onRemove: (
           <div className="flex items-center gap-1.5 mb-0.5">
             <MapPin size={12} className="text-primary shrink-0" />
             <span className="font-semibold text-foreground truncate">{w.name}</span>
-            <span className="text-foreground/40 text-xs">{w.sys.country}</span>
+            <span className="text-foreground/60 text-xs">{w.sys.country}</span>
           </div>
-          <p className="text-xs text-foreground/40 capitalize">
+          <p className="text-xs text-foreground/60 capitalize">
             {w.weather[0].description} · {formatCityTime(Math.floor(Date.now() / 1000), w.timezone)}
           </p>
         </div>
@@ -53,12 +53,12 @@ function CityCard({ cityW, onRemove, onOpen }: { cityW: CityWeather; onRemove: (
           aria-label={isFav ? 'Remove from favorites' : 'Add to favorites'}
           className="p-1 rounded-lg transition-colors"
         >
-          <Star size={14} className={isFav ? 'text-amber-400 fill-amber-400' : 'text-foreground/30 hover:text-amber-400'} />
+          <Star size={14} className={isFav ? 'text-amber-400 fill-amber-400' : 'text-foreground/60 hover:text-amber-400'} />
         </button>
       </div>
 
       <div className="flex items-center gap-3 mb-4">
-        <SmallWeatherIcon weatherId={w.weather[0].id} size={32} />
+        <SmallWeatherIcon weatherId={w.weather[0].id} icon={w.weather[0].icon} size={32} />
         <div className="text-4xl font-thin text-foreground" style={{ textShadow: '0 0 20px rgba(139,92,246,0.3)' }}>
           {u.tu(w.main.temp)}
         </div>
@@ -68,8 +68,8 @@ function CityCard({ cityW, onRemove, onOpen }: { cityW: CityWeather; onRemove: (
         {[
           ['Humidity', `${w.main.humidity}%`, 'text-blue-400'],
           ['Wind', u.s(w.wind.speed), 'text-green-500'],
-          ['Feels like', u.tu(w.main.feels_like), 'text-foreground/50'],
-          ['Clouds', `${w.clouds.all}%`, 'text-foreground/50'],
+          ['Feels like', u.tu(w.main.feels_like), 'text-foreground/60'],
+          ['Clouds', `${w.clouds.all}%`, 'text-foreground/60'],
         ].map(([label, value, color]) => (
           <div key={label} className="flex items-center gap-1">
             <span className={color}>{label}</span>
@@ -105,12 +105,25 @@ export default function Travel() {
   const colors = useChartColors();
   const restored = useRef(false);
   const [ready, setReady] = useState(false);
+  /** Saved cities that couldn't be loaded (offline, rate limit) — kept so they're never lost. */
+  const [failed, setFailed] = useState<string[]>([]);
 
   const loadAll = async (keys: string[]) => {
     if (!keys.length) return;
     setLoading(true);
     const results = await Promise.allSettled(keys.map((k) => fetchCurrentWeather(k)));
-    setCities(results.flatMap((r) => (r.status === 'fulfilled' ? [{ key: keyOf(r.value), data: r.value }] : [])));
+    // Keep showing older data for cities that failed to refresh.
+    setCities((prev) => {
+      const merged = keys.flatMap((k, i) => {
+        const r = results[i];
+        return r.status === 'fulfilled' ? [{ key: keyOf(r.value), data: r.value }] : prev.filter((c) => c.key === k);
+      });
+      return merged.filter((c, i) => merged.findIndex((o) => o.key === c.key) === i);
+    });
+    setFailed(keys.filter((_, i) => {
+      const r = results[i];
+      return r.status === 'rejected' && !String(r.reason).includes('City not found');
+    }));
     setLoading(false);
   };
 
@@ -123,8 +136,8 @@ export default function Travel() {
 
   // Persist the list whenever it changes — only once the saved list has been restored.
   useEffect(() => {
-    if (ready) setTravelCities(cities.map((c) => c.key));
-  }, [cities, ready, setTravelCities]);
+    if (ready) setTravelCities([...new Set([...cities.map((c) => c.key), ...failed])]);
+  }, [cities, failed, ready, setTravelCities]);
 
   const addCity = async (raw: string) => {
     const city = raw.trim();
@@ -137,6 +150,7 @@ export default function Travel() {
         setError(`${data.name} is already in your list`);
       } else {
         setCities((prev) => [...prev, { key: keyOf(data), data }]);
+        setFailed((prev) => prev.filter((k) => k !== city && k !== keyOf(data)));
         setQuery('');
       }
     } catch (err) {
@@ -146,7 +160,10 @@ export default function Travel() {
     }
   };
 
-  const removeCity = (key: string) => setCities((prev) => prev.filter((c) => c.key !== key));
+  const removeCity = (key: string) => {
+    setCities((prev) => prev.filter((c) => c.key !== key));
+    setFailed((prev) => prev.filter((k) => k !== key));
+  };
 
   const openCity = async (c: CityWeather) => {
     if (await fetchByCoords(c.data.coord.lat, c.data.coord.lon, c.data.name)) setLocation('/dashboard');
@@ -176,14 +193,14 @@ export default function Travel() {
           }}
         >
           <div className="flex-1 flex items-center gap-2 px-3 py-2 rounded-xl bg-foreground/[0.03] border border-foreground/10 focus-within:border-primary/50">
-            <Search size={16} className="text-foreground/40" />
+            <Search size={16} className="text-foreground/60" />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Add a city to compare..."
               aria-label="City to add"
               data-testid="input-travel-search"
-              className="flex-1 min-w-0 bg-transparent text-sm text-foreground placeholder:text-foreground/30 outline-none"
+              className="flex-1 min-w-0 bg-transparent text-sm text-foreground placeholder:text-foreground/60 outline-none"
             />
           </div>
           <button
@@ -196,20 +213,25 @@ export default function Travel() {
             {loading ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
             Add
           </button>
-          {cities.length > 0 && (
+          {(cities.length > 0 || failed.length > 0) && (
             <button
               type="button"
-              onClick={() => void loadAll(cities.map((c) => c.key))}
+              onClick={() => void loadAll([...new Set([...cities.map((c) => c.key), ...failed])])}
               disabled={loading}
               aria-label="Refresh all"
               title="Refresh all"
-              className="p-2 rounded-xl text-foreground/50 hover:text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
+              className="p-2 rounded-xl text-foreground/60 hover:text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
             >
               <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
             </button>
           )}
         </form>
         {error && <p role="alert" className="text-red-500 dark:text-red-400 text-xs mt-2">{error}</p>}
+        {failed.length > 0 && !loading && (
+          <p role="status" className="text-amber-600 dark:text-amber-400 text-xs mt-2">
+            Couldn't update {failed.map((k) => k.replace(/,/g, ', ')).join('; ')}. They're still saved — press refresh to try again.
+          </p>
+        )}
       </GlassCard>
 
       {(favChips.length > 0 || recentChips.length > 0) && (
@@ -220,7 +242,7 @@ export default function Travel() {
           ].map(({ title, icon, list, cls }) =>
             list.length ? (
               <div key={title}>
-                <div className="flex items-center gap-2 mb-2 text-xs text-foreground/40 uppercase tracking-wide">
+                <div className="flex items-center gap-2 mb-2 text-xs text-foreground/60 uppercase tracking-wide">
                   {icon} {title}
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -249,7 +271,7 @@ export default function Travel() {
           ) : (
             <>
               <MapPin size={40} className="text-primary/30 mx-auto mb-4" />
-              <p className="text-foreground/40">Add cities above to compare weather side by side. Your list is saved.</p>
+              <p className="text-foreground/60">Add cities above to compare weather side by side. Your list is saved.</p>
             </>
           )}
         </GlassCard>

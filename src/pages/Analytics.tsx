@@ -8,7 +8,7 @@ import { useUnits } from '@/hooks/use-units';
 import { useChartColors } from '@/lib/theme-provider';
 import { GlassCard } from '@/components/GlassCard';
 import { NoWeatherData, PageTitle, Reveal, SectionTitle } from '@/components/PageState';
-import { dewPoint, formatCityTime } from '@/lib/weather-api';
+import { dewPoint, formatCityTime, upcoming } from '@/lib/weather-api';
 
 interface TooltipProps {
   active?: boolean;
@@ -52,7 +52,7 @@ export default function Analytics() {
   const data = useMemo(() => {
     if (!forecast) return [];
     const tz = forecast.city.timezone;
-    return forecast.list.map((item) => ({
+    return upcoming(forecast, Date.now()).map((item) => ({
       time: formatCityTime(item.dt, tz, { weekday: 'short', hour: '2-digit' }),
       temp: Math.round(u.temp(item.main.temp)),
       feelsLike: Math.round(u.temp(item.main.feels_like)),
@@ -164,7 +164,7 @@ export default function Analytics() {
         <Reveal delay={0.28}>
           <GlassCard className="p-5">
             <SectionTitle>Comfort Level (Temp vs Dew Point)</SectionTitle>
-            <p className="text-xs text-foreground/40 -mt-2 mb-3">
+            <p className="text-xs text-foreground/60 -mt-2 mb-3">
               Dew point above {u.imperial ? '65°F' : '18°C'} feels muggy; the closer it is to the air temperature, the more humid it feels.
             </p>
             <ResponsiveContainer width="100%" height={180}>

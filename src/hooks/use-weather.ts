@@ -5,6 +5,8 @@ import {
   fetchCurrentWeather,
   fetchCurrentWeatherByCoords,
   fetchForecastByCoords,
+  placeKey,
+  placeName,
   reverseGeocode,
 } from '@/lib/weather-api';
 
@@ -48,9 +50,9 @@ export function useWeather() {
           name ? Promise.resolve(null) : reverseGeocode(lat, lon).catch(() => null),
         ]);
         if (id !== latestRequest) return false;
-        const city = name ?? geo?.[0]?.name ?? current.name;
+        const city = name || geo?.[0]?.name || current.name || `${lat.toFixed(2)}, ${lon.toFixed(2)}`;
         setWeather({ city, coords: { lat, lon }, current, forecast, airQuality });
-        addRecent(`${city},${current.sys.country}`);
+        addRecent(placeKey(city, current.sys.country), { lat, lon });
         return true;
       } catch (err) {
         if (id === latestRequest && !opts.silent) {
@@ -85,6 +87,15 @@ export function useWeather() {
     [fetchByCoords, setLoading, setError],
   );
 
+  /** Opens a saved "Name,CC" city at its exact saved coordinates when we have them. */
+  const openPlace = useCallback(
+    (key: string): Promise<boolean> => {
+      const at = useWeatherStore.getState().places[key];
+      return at ? fetchByCoords(at.lat, at.lon, placeName(key)) : fetchWeather(key);
+    },
+    [fetchByCoords, fetchWeather],
+  );
+
   /** Uses the browser's location. With `silent`, failures (e.g. permission denied) aren't shown. */
   const fetchByLocation = useCallback(
     async (opts: { silent?: boolean } = {}): Promise<boolean> => {
@@ -103,5 +114,5 @@ export function useWeather() {
     [fetchByCoords, setError],
   );
 
-  return { fetchWeather, fetchByCoords, fetchByLocation };
+  return { fetchWeather, fetchByCoords, fetchByLocation, openPlace };
 }
